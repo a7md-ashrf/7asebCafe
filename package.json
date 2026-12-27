@@ -1,0 +1,51 @@
+{
+  "name": "7aseb-pos",
+  "productName": "7aseb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "7aseb — offline-first café and restaurant point of sale.",
+  "main": "dist/main/index.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "clean": "node scripts/clean-ports.cjs 3001 3002 3003",
+    "dev": "npm run clean && npm run build && electron .",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:server": "npm run build:backend && node scripts/run-electron-node.cjs dev-server.js",
+    "postinstall": "node scripts/rebuild-native.cjs",
+    "rebuild:native": "node scripts/rebuild-native.cjs",
+    "build": "npm run build:backend && npm run build:frontend",
+    "build:backend": "node scripts/build-backend.cjs",
+    "build:frontend": "node scripts/build-frontend.cjs",
+    "start": "electron .",
+    "lint": "oxlint main shared scripts tests && npm --prefix frontend run lint",
+    "format": "oxfmt main shared scripts tests dev-server.js && npm --prefix frontend run format",
+    "format:check": "oxfmt --check main shared scripts tests dev-server.js && npm --prefix frontend run format:check",
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm --prefix frontend run typecheck",
+    "test": "node scripts/run-tests.cjs",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "jsonwebtoken": "^9.0.3",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.11",
+    "@types/supertest": "^7.2.1",
+    "electron": "^45.8.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.1.2"
+  }
+}

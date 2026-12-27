@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [
+    "FloCafe/**",
+    "assets/**",
+    "dist/**",
+    "node_modules/**",
+    ".git/**",
+    ".agents/**",
+    "coverage/**"
+  ]
+}

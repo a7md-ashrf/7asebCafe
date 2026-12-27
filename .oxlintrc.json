@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "FloCafe/**",
+    "frontend/**",
+    "assets/**",
+    "dist/**",
+    "node_modules/**",
+    ".git/**",
+    ".agents/**",
+    "coverage/**"
+  ],
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {},
+  "env": {
+    "builtin": true
+  }
+}
