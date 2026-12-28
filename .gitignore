@@ -42,3 +42,24 @@ playwright-report/
 *.certSigningRequest
 *.provisionprofile
 *.mobileprovision
+
+.next/
+brain/
+.xerj/
+
+# Private code-review reports and remediation notes — never commit
+code-review/
+
+# Private shared docs repo — cloned in by hand, never tracked here (see AGENTS.md)
+specs/
+test-results/
+playwright-report/
+# Locally generated screenshots, regenerated as the UI changes
+data/*/screenshots/
+docs
+tests
+test
+
+# Generated frontend build output
+frontend/out/
+*.tsbuildinfo
