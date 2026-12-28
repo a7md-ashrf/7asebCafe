@@ -748,8 +748,16 @@ Verification:
 - `CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --arm64 --publish never`
   produced `7aseb-0.1.0-mac-arm64.dmg` and `.zip`; `release-assets.cjs create` generated the
   matching platform checksum file.
-- Release workflow and CI workflow YAML parsed successfully; artifact/checksum helper tests
-  passed. GitHub-hosted matrix builds and release publishing await the owner pushing a tag.
+- Release workflow exercised end-to-end with tag `0.1.0` (tag at `998b0ab`, workflow run
+  `52207610571` via `workflow_dispatch` after fixes on `main`): `prepare` reused the draft,
+  `verify` passed all 132 tests, matrix builds succeeded on Linux x64, macOS arm64
+  (`macos-latest`), macOS x64 (`macos-26-intel`), and Windows x64, `verify-release` validated all 7
+  artifacts and uploaded `SHA256SUMS.txt`, and `publish-release` published release `0.1.0` as
+  Latest (unsigned; no signing secrets configured).
+- Actual Linux artifact names are `7aseb-0.1.0-linux-x86_64.AppImage` and
+  `7aseb-0.1.0-linux-amd64.deb` (electron-builder expands `${arch}` for AppImage/deb);
+  `scripts/release-assets.cjs`, its tests, and README were aligned to those names. The publish
+  job also reads the REST release field `draft` instead of GraphQL `isDraft`. Decision D-043.
 
 ## Developer workflow — Makefile and CI lockfile repair
 

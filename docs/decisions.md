@@ -593,3 +593,19 @@ fail in CI. The merged `.gitignore` was deduplicated to the clean 7aseb rules, a
 `a7md/dev` was fast-forwarded to `main` to include the workflows, packaging config, and release
 helper. Workflows use `actions/checkout@v7` and `actions/setup-node@v7`; CI is verified green on
 `origin/main`.
+
+## D-043 — Release workflow verified with 0.1.0
+
+Status: Accepted
+
+The first end-to-end release (`0.1.0`, annotated tag, no `v` prefix) was built and published by
+`.github/workflows/release.yml` (run `52207610571`): prepare reused the draft, source
+verification passed 132 tests, all four matrix builds succeeded (Linux x64, macOS arm64 on
+`macos-latest`, macOS x64 on `macos-26-intel`, Windows x64), `verify-release` checked all seven
+artifacts and uploaded `SHA256SUMS.txt`, and `publish-release` published the draft as Latest
+(unsigned; no signing secrets configured). electron-builder expands `${arch}` to
+`x86_64`/`amd64` for Linux AppImage/deb targets, so `scripts/release-assets.cjs`, its tests, and
+README expect `7aseb-<version>-linux-x86_64.AppImage` and `7aseb-<version>-linux-amd64.deb`.
+The publish step reads the REST release field `draft` (not GraphQL-style `isDraft`) before
+PATCHing the release published. Workflow fixes made after tagging were validated against the
+existing tag using `workflow_dispatch` with `tag=0.1.0`.
