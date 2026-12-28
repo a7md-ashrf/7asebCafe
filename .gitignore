@@ -46,7 +46,8 @@ playwright-report/
 .next/
 brain/
 .xerj/
-
+out/
+frontend/out
 # Private code-review reports and remediation notes — never commit
 code-review/
 
