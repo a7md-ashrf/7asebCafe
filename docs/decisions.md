@@ -591,4 +591,5 @@ repository-root targets. `clean` only removes generated build/package output (`d
 omitted optional `@electron/windows-sign` and its transitive dependencies, which made `npm ci`
 fail in CI. The merged `.gitignore` was deduplicated to the clean 7aseb rules, and local
 `a7md/dev` was fast-forwarded to `main` to include the workflows, packaging config, and release
-helper.
+helper. Workflows use `actions/checkout@v7` and `actions/setup-node@v7`; CI is verified green on
+`origin/main`.

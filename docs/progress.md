@@ -783,6 +783,8 @@ Verification:
 - Clean `npm ci` and `npm --prefix frontend ci` succeed from the regenerated lockfiles.
 - `npm run verify` passes: format check, lint, both typechecks, **132 tests**, backend build,
   frontend static export (18 pages, 0 `MISSING_MESSAGE`).
-- Pushed to `origin/main` to re-run the CI workflow with the repaired lockfile.
+- Pushed to `origin/main`; GitHub Actions `CI` runs now pass on Ubuntu/Node 24. Workflow
+  actions were updated to `actions/checkout@v7` and `actions/setup-node@v7` to drop the Node 20
+  runtime deprecation warning.
 
 Next: none planned (awaiting direction for further phases).
