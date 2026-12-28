@@ -56,3 +56,7 @@ data/*/screenshots/
 docs
 tests
 test
+
+# Generated frontend build output
+frontend/out/
+*.tsbuildinfo
