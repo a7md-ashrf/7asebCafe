@@ -49,6 +49,31 @@ npm run clean               # stop listeners on 3001, 3002, 3003
 `scripts/run-tests.cjs` / `scripts/run-electron-node.cjs` with `ELECTRON_RUN_AS_NODE=1` so they use
 the Electron-compatible native build.
 
+## Makefile workflow
+
+A root `Makefile` wraps the common developer tasks; run `make` or `make help` for the target
+list. It auto-prepends `$HOME/.nvm/versions/node/v24.7.0/bin` when present.
+
+```sh
+make install        # install root + frontend dependencies
+make dev            # build and launch Electron with SEVENASEB_DATA_DIR=./.data
+make dev-server     # build frontend and run POS :3001, KDS :3002, Server App :3003
+make test           # all tests under Electron Node (or: make test FILE=tests/orders-api.test.ts)
+make verify         # format:check, lint, typecheck, tests, builds
+make stop           # free ports 3001-3003
+make clean          # remove dist/, frontend/out/, frontend/.next/, release/, tsbuildinfo
+make reset-db       # stop servers, then delete database + JWT secret in DATA_DIR
+make reset-data     # stop servers, then delete the entire DATA_DIR
+make pack           # build unpacked app in release/ (also dist-linux, dist-mac, dist-win)
+```
+
+`DATA_DIR` defaults to `./.data` and is passed as `SEVENASEB_DATA_DIR` to all make run targets,
+so `make reset-db` resets that directory only — the real Electron `userData` directory is
+untouched unless you point `DATA_DIR` at it. `reset-db` deletes `7aseb.db`, its `-wal`/`-shm`
+files, and `jwt-secret` (keeping `media/` and `backups/`); `reset-data` removes the whole data
+directory. Both run `make stop` first and refuse empty, `/`, or repository-root paths.
+Example against isolated data: `make reset-db DATA_DIR="$TMPDIR/7aseb-test-data"`.
+
 ## Packaging and releases
 
 - **Packaging (`electron-builder.yml`):** builds into `release/` with `productName` 7aseb

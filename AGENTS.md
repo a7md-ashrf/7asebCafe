@@ -30,7 +30,7 @@ Next.js 16 static export, React 19, SQLite via `better-sqlite3`). Root is this d
 - `tests/` (`node:test` + `tsx` + `supertest` via `scripts/run-tests.cjs`; `tests/helpers/`),
   `scripts/` (build/test/electron-node/rebuild/release-assets; `dev-server.js`), `build/` (generated
   app icons from `assets/`), `.github/workflows/` (`ci.yml`, `release.yml`), `electron-builder.yml`
-  (packaging config; `release/` is build output, gitignored).
+  (packaging config; `release/` is build output, gitignored), `Makefile` (developer tasks).
 
 ## Services and entry points
 
@@ -60,6 +60,7 @@ npm run verify       # all checks + builds
 npm run pack         # unpacked electron-builder app in release/
 npm run dist:linux|dist:mac|dist:win
 npm run rebuild:native
+make help            # Makefile: install/dev/dev-server/test/verify/stop/clean/reset-db/reset-data/pack/dist-*
 ```
 
 - `npm install` runs `postinstall` → `scripts/rebuild-native.cjs`. Tests/`dev:server` must use
@@ -169,6 +170,8 @@ npm run rebuild:native
 - `.env` optional via `process.loadEnvFile`: `PORT`, `KDS_PORT`, `SERVER_APP_PORT`,
   `SEVENASEB_DATA_DIR`, `JWT_SECRET`. Two lockfiles; Next `turbopack.root` pinned to `frontend/`.
   Preload exposes only `window.sevenaseb.getAppInfo()` (`app:info`). `npm run clean` frees ports
-  3001–3003. Electron checks: temp `SEVENASEB_DATA_DIR`, expect GUI, kill the real Electron child
-  (not `.bin/electron`). Tests use temp DBs, `port: 0`; only `tests/*.test.ts`; DB tests need
-  Electron Node.
+  3001–3003. Makefile run targets pass `SEVENASEB_DATA_DIR=$(DATA_DIR)` (default `./.data`);
+  `reset-db` stops ports then deletes `7aseb.db*` + `jwt-secret`, `reset-data` deletes `DATA_DIR`
+  (both guard unsafe paths). Electron checks: temp `SEVENASEB_DATA_DIR`, expect GUI, kill the real
+  Electron child (not `.bin/electron`). Tests use temp DBs, `port: 0`; only `tests/*.test.ts`; DB
+  tests need Electron Node.

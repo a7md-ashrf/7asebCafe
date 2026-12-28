@@ -570,3 +570,25 @@ overwriting an already published release. Signing is optional via repository sec
 `WINDOWS_CERTS_PASSWORD`); without them builds are unsigned. The `.gitignore` was rewritten for
 7aseb (removing FloCafe-specific and accidental `docs`/`tests` ignores, adding generated
 frontend/build/data paths); git operations remain owner-managed.
+
+## D-042 — Makefile developer workflow and CI lockfile repair
+
+Status: Accepted
+
+A root `Makefile` standardizes local development commands without replacing the npm scripts:
+`help`, `info`, `install`, `setup`, `rebuild-native`, `dev`/`run`, `start`, `dev-server`/`serve`,
+`dev-frontend`, `build*`, `verify`, `test` (`FILE=` optional), `lint`, `format`, `format-check`,
+`typecheck`, `stop`/`clean-ports`, `clean`, `reset-db`, `reset-data`, `pack`, and
+`dist-linux|dist-mac|dist-win`. It prepends the local nvm Node bin directory when present and
+runs `dev`/`start`/`dev-server` with `SEVENASEB_DATA_DIR=$(DATA_DIR)`, where `DATA_DIR` defaults to
+`./.data` (overridable by `DATA_DIR` or `SEVENASEB_DATA_DIR`), keeping make-launched dev data
+isolated from Electron's real `userData`. `reset-db` first stops listeners on 3001–3003 and
+deletes `7aseb.db`, its `-wal`/`-shm` files, and `jwt-secret` while preserving `media/` and
+`backups/`; `reset-data` removes the whole data directory. Both refuse empty, `/`, or
+repository-root targets. `clean` only removes generated build/package output (`dist/`,
+`frontend/out/`, `frontend/.next/`, `release/`, tsbuildinfo) and never touches data. The
+`package-lock.json` was regenerated from a clean install resolution because the earlier lock
+omitted optional `@electron/windows-sign` and its transitive dependencies, which made `npm ci`
+fail in CI. The merged `.gitignore` was deduplicated to the clean 7aseb rules, and local
+`a7md/dev` was fast-forwarded to `main` to include the workflows, packaging config, and release
+helper.

@@ -751,4 +751,38 @@ Verification:
 - Release workflow and CI workflow YAML parsed successfully; artifact/checksum helper tests
   passed. GitHub-hosted matrix builds and release publishing await the owner pushing a tag.
 
+## Developer workflow — Makefile and CI lockfile repair
+
+Status: **Complete**
+
+Delivered:
+
+- **Makefile:** root `Makefile` (`make` / `make help`) with auto-detected local nvm Node path and
+  targets for install/setup, rebuild-native, dev/run/start, dev-server/serve, dev-frontend,
+  build/build-backend/build-frontend, verify, test (with optional `FILE=`), lint, format,
+  format-check, typecheck, stop/clean-ports, clean, `reset-db`, `reset-data`, `pack`, and
+  `dist-linux|dist-mac|dist-win`. Run targets pass `SEVENASEB_DATA_DIR=$(DATA_DIR)` (default
+  `./.data`); `reset-db` stops ports then removes DB/WAL/SHM and `jwt-secret` (keeping
+  media/backups); `reset-data` removes the entire data dir; both guard empty, `/`, and repo-root
+  paths. `dev-server` builds the frontend before launching the three services.
+- **CI lockfile repair:** regenerated `package-lock.json` from clean resolution (499 packages,
+  restoring `@electron/windows-sign@1.2.2`, `cross-dirname`, `postject`, and transitive
+  `fs-extra`/`commander` entries) so `npm ci` matches `package.json`.
+- **Repo cleanup/sync:** fast-forwarded local `a7md/dev` to `main`, removed the duplicated
+  FloCafe-era `.gitignore` block reintroduced by the merge (keeping the clean 7aseb ignore rules
+  including `frontend/out/`, `*.tsbuildinfo`, `.data/`), and documented Makefile usage.
+- **Docs:** README Makefile workflow section, AGENTS commands/layout/environment notes, decision
+  D-042.
+
+Verification:
+
+- `make help`, `make info`, `make -n dev`, `make -n clean`, `make stop`, and
+  `make test FILE=tests/release-assets.test.ts` pass; `make reset-db`/`make reset-data` verified
+  on a temp `DATA_DIR` (db/wal/shm/jwt removed while media kept, full dir removed) and unsafe
+  `DATA_DIR=<repo root>` rejected.
+- Clean `npm ci` and `npm --prefix frontend ci` succeed from the regenerated lockfiles.
+- `npm run verify` passes: format check, lint, both typechecks, **132 tests**, backend build,
+  frontend static export (18 pages, 0 `MISSING_MESSAGE`).
+- Pushed to `origin/main` to re-run the CI workflow with the repaired lockfile.
+
 Next: none planned (awaiting direction for further phases).
