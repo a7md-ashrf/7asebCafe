@@ -5,23 +5,18 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const PLATFORM_EXTENSIONS = {
-  "linux-x64": ["AppImage", "deb"],
-  "mac-arm64": ["dmg", "zip"],
-  "mac-x64": ["dmg", "zip"],
-  "win-x64": ["exe"],
+// electron-builder expands ${arch} to x86_64/amd64 for Linux AppImage/deb artifacts.
+const PLATFORM_ARTIFACTS = {
+  "linux-x64": ["linux-x86_64.AppImage", "linux-amd64.deb"],
+  "mac-arm64": ["mac-arm64.dmg", "mac-arm64.zip"],
+  "mac-x64": ["mac-x64.dmg", "mac-x64.zip"],
+  "win-x64": ["win-x64.exe"],
 };
 
 function expectedArtifactNames(version, platform) {
-  const extensions = PLATFORM_EXTENSIONS[platform];
-  if (!extensions) throw new Error(`Unknown release platform: ${platform}`);
-  const osName = platform.startsWith("linux")
-    ? "linux"
-    : platform.startsWith("mac")
-      ? "mac"
-      : "win";
-  const arch = platform.endsWith("arm64") ? "arm64" : "x64";
-  return extensions.map((ext) => `7aseb-${version}-${osName}-${arch}.${ext}`);
+  const artifacts = PLATFORM_ARTIFACTS[platform];
+  if (!artifacts) throw new Error(`Unknown release platform: ${platform}`);
+  return artifacts.map((artifact) => `7aseb-${version}-${artifact}`);
 }
 
 function platformChecksumName(platform) {
@@ -69,7 +64,7 @@ function createChecksums({ dir, platform, version, out }) {
 function verifyChecksums({ dir, version }) {
   const expectedAll = new Set();
   const mergedEntries = [];
-  for (const platform of Object.keys(PLATFORM_EXTENSIONS)) {
+  for (const platform of Object.keys(PLATFORM_ARTIFACTS)) {
     const checksumPath = path.join(dir, platformChecksumName(platform));
     if (!fs.existsSync(checksumPath)) {
       throw new Error(`Missing platform checksum file: ${platformChecksumName(platform)}`);
@@ -161,7 +156,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  PLATFORM_EXTENSIONS,
+  PLATFORM_ARTIFACTS,
   createChecksums,
   expectedArtifactNames,
   platformChecksumName,

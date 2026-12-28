@@ -91,8 +91,8 @@ Example against isolated data: `make reset-db DATA_DIR="$TMPDIR/7aseb-test-data"
 - **Release assets and checksums:** `scripts/release-assets.cjs` creates per-platform checksum
   files (`SHA256SUMS-<platform>.txt`), verifies all expected artifacts and hashes, and produces
   the combined `SHA256SUMS.txt`. Expected artifacts are
-  `7aseb-<version>-linux-x64.{AppImage,deb}`, `7aseb-<version>-mac-{arm64,x64}.{dmg,zip}`, and
-  `7aseb-<version>-win-x64.exe`.
+  `7aseb-<version>-linux-x86_64.AppImage`, `7aseb-<version>-linux-amd64.deb`,
+  `7aseb-<version>-mac-{arm64,x64}.{dmg,zip}`, and `7aseb-<version>-win-x64.exe`.
 - **CI (`.github/workflows/ci.yml`):** push to `main`/`master` and pull requests run `npm ci` (root and
   frontend) and `npm run verify` on Ubuntu with Node 24 and `xvfb-run`.
 - **Releases (`.github/workflows/release.yml`):**

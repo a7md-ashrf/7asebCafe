@@ -17,23 +17,14 @@ function runScript(args: string[]) {
 function createFakeArtifacts(version: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sevenaseb-release-assets-"));
   const platforms: Record<string, string[]> = {
-    "linux-x64": ["AppImage", "deb"],
-    "mac-arm64": ["dmg", "zip"],
-    "mac-x64": ["dmg", "zip"],
-    "win-x64": ["exe"],
+    "linux-x64": ["linux-x86_64.AppImage", "linux-amd64.deb"],
+    "mac-arm64": ["mac-arm64.dmg", "mac-arm64.zip"],
+    "mac-x64": ["mac-x64.dmg", "mac-x64.zip"],
+    "win-x64": ["win-x64.exe"],
   };
-  for (const [platform, extensions] of Object.entries(platforms)) {
-    const osName = platform.startsWith("linux")
-      ? "linux"
-      : platform.startsWith("mac")
-        ? "mac"
-        : "win";
-    const arch = platform.endsWith("arm64") ? "arm64" : "x64";
-    for (const extension of extensions) {
-      fs.writeFileSync(
-        path.join(dir, `7aseb-${version}-${osName}-${arch}.${extension}`),
-        `${platform}:${extension}`,
-      );
+  for (const [platform, artifacts] of Object.entries(platforms)) {
+    for (const artifact of artifacts) {
+      fs.writeFileSync(path.join(dir, `7aseb-${version}-${artifact}`), `${platform}:${artifact}`);
     }
     const created = runScript([
       "create",
@@ -54,8 +45,8 @@ test("release asset checksums create per-platform files and verify all platforms
   const dir = createFakeArtifacts(version);
   try {
     const linuxChecksum = fs.readFileSync(path.join(dir, "SHA256SUMS-linux-x64.txt"), "utf8");
-    assert.match(linuxChecksum, /^[0-9a-f]{64} {2}7aseb-1\.2\.3-linux-x64\.AppImage\n/);
-    assert.match(linuxChecksum, /7aseb-1\.2\.3-linux-x64\.deb\n$/);
+    assert.match(linuxChecksum, /^[0-9a-f]{64} {2}7aseb-1\.2\.3-linux-x86_64\.AppImage\n/);
+    assert.match(linuxChecksum, /7aseb-1\.2\.3-linux-amd64\.deb\n$/);
 
     const verified = runScript(["verify", "--dir", dir, "--version", version]);
     assert.equal(verified.status, 0, verified.stderr);
@@ -83,7 +74,7 @@ test("release asset verification rejects missing, mismatched, and unexpected art
 
   const corruptDir = createFakeArtifacts(version);
   try {
-    fs.writeFileSync(path.join(corruptDir, "7aseb-1.2.3-linux-x64.deb"), "tampered");
+    fs.writeFileSync(path.join(corruptDir, "7aseb-1.2.3-linux-amd64.deb"), "tampered");
     const corrupt = runScript(["verify", "--dir", corruptDir, "--version", version]);
     assert.notEqual(corrupt.status, 0);
     assert.match(corrupt.stderr, /Checksum mismatch/);
