@@ -1,0 +1,359 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "[0-9]*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build (for example 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.metadata.outputs.tag }}
+      version: ${{ steps.metadata.outputs.version }}
+      prerelease: ${{ steps.metadata.outputs.prerelease }}
+      make_latest: ${{ steps.metadata.outputs.make_latest }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Validate tag and package version
+        id: metadata
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="$INPUT_TAG"
+          fi
+          if ! printf '%s\n' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "::error::Tag '$TAG' is not a valid release version (expected X.Y.Z or X.Y.Z-beta.N)."
+            exit 1
+          fi
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Tag '$TAG' does not match package.json version '$VERSION'."
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::Tag '$TAG' does not exist in this repository."
+            exit 1
+          fi
+          TAG_COMMIT=$(git rev-parse "${TAG}^{commit}")
+          HEAD_COMMIT=$(git rev-parse HEAD)
+          if [ "$TAG_COMMIT" != "$HEAD_COMMIT" ]; then
+            echo "::error::Checked-out commit '$HEAD_COMMIT' does not match tag '$TAG' at '$TAG_COMMIT'."
+            exit 1
+          fi
+          if printf '%s\n' "$VERSION" | grep -q -- '-'; then
+            PRERELEASE=true
+            MAKE_LATEST=false
+          else
+            PRERELEASE=false
+            MAKE_LATEST=true
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "prerelease=${PRERELEASE}"
+            echo "make_latest=${MAKE_LATEST}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create or reuse draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "::error::Release '$TAG' is already published; refusing to overwrite it."
+              exit 1
+            fi
+            BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ -z "$(printf '%s' "$BODY" | tr -d '[:space:]')" ]; then
+              echo "::error::Existing draft release '$TAG' has empty release notes."
+              exit 1
+            fi
+            echo "Reusing existing draft release $TAG."
+          else
+            NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+            PREV_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*' "${TAG}^" 2>/dev/null || true)
+            {
+              echo "## What's changed"
+              echo
+              if [ -n "$PREV_TAG" ]; then
+                git log --no-merges --reverse --pretty=format:'- %s (%h)' "$PREV_TAG..$TAG"
+                printf '\n\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$PREV_TAG" "$TAG"
+              else
+                git log --no-merges --reverse --pretty=format:'- %s (%h)' "$TAG"
+                printf '\n'
+              fi
+            } > "$NOTES_FILE"
+            if ! grep -q '^- ' "$NOTES_FILE"; then
+              echo "::error::Generated release notes are empty."
+              exit 1
+            fi
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$VERSION" --notes-file "$NOTES_FILE"
+          fi
+
+  verify:
+    name: Verify source
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix frontend ci
+
+      - name: Run verification suite
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: xvfb-run -a npm run verify
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: [prepare, verify]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+            build_args: "--linux --x64"
+          - platform: mac-arm64
+            os: macos-latest
+            build_args: "--mac --arm64"
+          - platform: mac-x64
+            os: macos-26-intel
+            build_args: "--mac --x64"
+          - platform: win-x64
+            os: windows-latest
+            build_args: "--win --x64"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Install Linux packaging dependencies
+        if: matrix.platform == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg
+
+      - name: Install dependencies
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          npm --prefix frontend ci
+
+      - name: Build application
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+
+      - name: Check signing credentials
+        id: signing
+        env:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          WINDOWS_CERTS: ${{ secrets.WINDOWS_CERTS }}
+        run: |
+          if [ -n "$MAC_CERTS" ]; then echo "mac=true" >> "$GITHUB_OUTPUT"; else echo "mac=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -n "$WINDOWS_CERTS" ]; then echo "win=true" >> "$GITHUB_OUTPUT"; else echo "win=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Package Linux
+        if: matrix.platform == 'linux-x64'
+        run: npx electron-builder ${{ matrix.build_args }} --publish never
+
+      - name: Package macOS (signed)
+        if: startsWith(matrix.platform, 'mac') && steps.signing.outputs.mac == 'true'
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTS }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npx electron-builder ${{ matrix.build_args }} --publish never
+
+      - name: Package macOS (unsigned)
+        if: startsWith(matrix.platform, 'mac') && steps.signing.outputs.mac != 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder ${{ matrix.build_args }} --publish never
+
+      - name: Package Windows (signed)
+        if: matrix.platform == 'win-x64' && steps.signing.outputs.win == 'true'
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CERTS }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTS_PASSWORD }}
+        run: npx electron-builder ${{ matrix.build_args }} --publish never
+
+      - name: Package Windows (unsigned)
+        if: matrix.platform == 'win-x64' && steps.signing.outputs.win != 'true'
+        run: npx electron-builder ${{ matrix.build_args }} --publish never
+
+      - name: Create checksums
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          node scripts/release-assets.cjs create --dir release --platform "$PLATFORM" --version "$VERSION" > "artifacts-$PLATFORM.txt"
+          cat "artifacts-$PLATFORM.txt"
+
+      - name: Upload artifacts to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r artifact; do
+            [ -n "$artifact" ] || continue
+            gh release upload "$TAG" "$artifact" --repo "$GITHUB_REPOSITORY" --clobber
+          done < "artifacts-$PLATFORM.txt"
+          gh release upload "$TAG" "release/SHA256SUMS-$PLATFORM.txt" --repo "$GITHUB_REPOSITORY" --clobber
+
+  verify-release:
+    name: Verify release assets
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Download draft release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+
+      - name: Verify checksums and required artifacts
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: node scripts/release-assets.cjs verify --dir release-assets --version "$VERSION"
+
+      - name: Upload combined checksums to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release upload "$TAG" release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-release:
+    name: Publish GitHub release
+    needs: [prepare, verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Publish verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          MAKE_LATEST: ${{ needs.prepare.outputs.make_latest }}
+        run: |
+          set -euo pipefail
+          RELEASE_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::Draft release for '$TAG' was not found."
+            exit 1
+          fi
+          IS_DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .isDraft)
+          if [ "$IS_DRAFT" != "true" ]; then
+            echo "::error::Release '$TAG' is already published."
+            exit 1
+          fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -F draft=false -F prerelease="$PRERELEASE" -f make_latest="$MAKE_LATEST"
+          echo "Published release $TAG (prerelease=$PRERELEASE, latest=$MAKE_LATEST)."

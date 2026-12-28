@@ -1,36 +1,39 @@
-FloCafe
+# Local read-only reference and agent tooling
+FloCafe/
+.claude/
+.agents/
 
-
-node_modules
+# Dependencies
 node_modules/
+
+# Build and packaging output
 dist/
 release/
-mas-build-output/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+
+# Local runtime data (dev:server defaults to ./.data)
+.data/
+backups/
 *.db
 *.db-shm
 *.db-wal
-# Intentional exception: a real committed DB fixture for the upgrade-path
-# regression test (tests/upgrade-path.test.ts, specs/DatabaseMigrations.md).
-!tests/fixtures/upgrade-snapshots/*.db
-backups/
+
+# Environment
 .env
 .env.local
 .env.*.local
+
+# Test and report output
+coverage/
+test-results/
+playwright-report/
+
+# OS and editor files
 .DS_Store
-.claude/
-.agents/
-docs/superpowers/
-.superpowers
-.gstack
-# WhatsApp linked-device credentials (Baileys auth state) — never commit
-whatsapp-auth/
 
-# Local pentest reports/PoCs — never commit
-vuln/
-
-# Apple signing assets — NEVER commit
-xcode/
-build/flo.provisionprofile
+# Signing secrets
 *.cer
 *.p12
 *.p8
@@ -39,20 +42,3 @@ build/flo.provisionprofile
 *.certSigningRequest
 *.provisionprofile
 *.mobileprovision
-
-.next/
-brain/
-.xerj/
-
-# Private code-review reports and remediation notes — never commit
-code-review/
-
-# Private shared docs repo — cloned in by hand, never tracked here (see AGENTS.md)
-specs/
-test-results/
-playwright-report/
-# Locally generated screenshots, regenerated as the UI changes
-data/*/screenshots/
-docs
-tests
-test

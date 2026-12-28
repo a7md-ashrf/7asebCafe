@@ -1,0 +1,58 @@
+appId: com.sevenaseb.pos
+productName: 7aseb
+copyright: Copyright © 2026 7aseb
+
+directories:
+  output: release
+  buildResources: build
+
+asar: true
+asarUnpack:
+  - "**/node_modules/better-sqlite3/**/*"
+  - "**/node_modules/sharp/**/*"
+  - "**/node_modules/@img/**/*"
+
+files:
+  - dist/**/*
+  - package.json
+  - node_modules/**/*
+  - "!**/*.map"
+
+extraResources:
+  - from: frontend/out
+    to: frontend-out
+
+mac:
+  category: public.app-category.business
+  icon: build/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  artifactName: "7aseb-${version}-mac-${arch}.${ext}"
+  target:
+    - dmg
+    - zip
+
+win:
+  icon: build/icon.ico
+  artifactName: "7aseb-${version}-win-${arch}.${ext}"
+  target:
+    - nsis
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 7aseb
+
+linux:
+  icon: build/icons
+  category: Office
+  executableName: 7aseb
+  synopsis: Offline-first café and restaurant point of sale
+  description: 7aseb is an offline-first point of sale for cafés and restaurants.
+  maintainer: 7aseb <noreply@7aseb.local>
+  artifactName: "7aseb-${version}-linux-${arch}.${ext}"
+  target:
+    - AppImage
+    - deb

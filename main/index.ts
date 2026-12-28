@@ -22,8 +22,14 @@ let runningServers: RunningServer[] = [];
 let applicationDatabase: ApplicationDatabase | null = null;
 let quittingAfterShutdown = false;
 
+function resolveStaticDir(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "frontend-out")
+    : path.join(app.getAppPath(), "frontend", "out");
+}
+
 function openMainWindow(appUrl: string): BrowserWindow {
-  const staticDir = path.join(app.getAppPath(), "frontend", "out");
+  const staticDir = resolveStaticDir();
   const preloadPath = path.join(__dirname, "preload.js");
   const iconCandidate = path.join(staticDir, "brand", "7-logo.png");
   const iconPath = fs.existsSync(iconCandidate) ? iconCandidate : undefined;
@@ -83,7 +89,7 @@ if (!hasSingleInstanceLock) {
       platform: process.platform,
     }));
 
-    const staticDir = path.join(app.getAppPath(), "frontend", "out");
+    const staticDir = resolveStaticDir();
 
     try {
       const port = resolvePort(process.env.PORT, DEFAULT_PORTS.pos);

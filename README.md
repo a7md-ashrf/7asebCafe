@@ -7,7 +7,8 @@ Next.js static export, and SQLite.
 > data layer, setup/auth/roles/audit, catalog admin, pricing/order engine, checkout/payments, POS
 > screen, orders management, payment-method settings, table/floor management, kitchen display,
 > waiter ordering app, customer records, loyalty points, coupons, sales reporting with CSV export,
-> and inventory management with suppliers, stock movements, and product recipes are in place. All
+> and inventory management with suppliers, stock movements, and product recipes are in place.
+> Electron packaging, checksum verification, and GitHub release/CI workflows are configured. All
 > planned modules are complete. See [`docs/progress.md`](docs/progress.md).
 
 ## Requirements
@@ -37,12 +38,56 @@ npm test                    # run tests under Electron's Node runtime
 npm test -- tests/auth-api.test.ts       # run one focused test file
 npm run rebuild:native      # rebuild better-sqlite3 for the installed Electron version
 npm run verify              # format:check, lint, typecheck, test, build
+npm run pack                # build + unpacked app in release/
+npm run dist:linux          # Linux x64 AppImage + deb
+npm run dist:mac            # macOS installers for the current architecture
+npm run dist:win            # Windows x64 NSIS installer
 npm run clean               # stop listeners on 3001, 3002, 3003
 ```
 
 `better-sqlite3` is rebuilt for Electron during `npm install`. Tests and `dev:server` run through
 `scripts/run-tests.cjs` / `scripts/run-electron-node.cjs` with `ELECTRON_RUN_AS_NODE=1` so they use
 the Electron-compatible native build.
+
+## Packaging and releases
+
+- **Packaging (`electron-builder.yml`):** builds into `release/` with `productName` 7aseb
+  (`com.sevenaseb.pos`). Targets are Linux x64 (AppImage, deb), macOS arm64 and x64
+  (dmg, zip), and Windows x64 (NSIS `.exe`). App icons live in `build/` (generated from
+  `assets/7-logo.png`); `frontend/out` is packaged as `extraResources/frontend-out` and loaded
+  from `process.resourcesPath` when packaged. Native modules (`better-sqlite3`, `sharp`, `@img`)
+  are unpacked from the asar. Use `npm run pack` for an unpacked app or the `dist:*` scripts for
+  installers. Linux package metadata currently uses the placeholder maintainer
+  `7aseb <noreply@7aseb.local>` in `electron-builder.yml`.
+- **Generated files / git hygiene:** `frontend/out/`, `frontend/.next/`, `*.tsbuildinfo`,
+  `dist/`, `release/`, and `.data/` are generated and gitignored. If `frontend/out` was
+  previously committed, untrack it with `git rm -r --cached frontend/out`; CI builds it fresh
+  before packaging. No generated `frontend/out` is required in the repository.
+- **Release assets and checksums:** `scripts/release-assets.cjs` creates per-platform checksum
+  files (`SHA256SUMS-<platform>.txt`), verifies all expected artifacts and hashes, and produces
+  the combined `SHA256SUMS.txt`. Expected artifacts are
+  `7aseb-<version>-linux-x64.{AppImage,deb}`, `7aseb-<version>-mac-{arm64,x64}.{dmg,zip}`, and
+  `7aseb-<version>-win-x64.exe`.
+- **CI (`.github/workflows/ci.yml`):** push to `main`/`master` and pull requests run `npm ci` (root and
+  frontend) and `npm run verify` on Ubuntu with Node 24 and `xvfb-run`.
+- **Releases (`.github/workflows/release.yml`):**
+  - Triggered by pushing a version tag that matches `package.json` (`0.1.0`,
+    `0.2.0-beta.1`, etc.; no `v` prefix), or manually with `workflow_dispatch` and an existing
+    `tag` input.
+  - `prepare` validates the tag/version and creates or reuses a draft GitHub release with notes
+    generated from commits since the previous version tag (failing if notes are empty).
+  - `verify` runs the full `npm run verify` suite on the tagged commit.
+  - `build` runs Linux x64 (`ubuntu-latest`), macOS arm64 (`macos-latest`), macOS x64
+    (`macos-26-intel`), and Windows x64 (`windows-latest`) jobs in parallel, each uploading its
+    artifacts and per-platform checksum file to the draft release.
+  - `verify-release` downloads the draft assets, verifies every expected file and hash, writes
+    `SHA256SUMS.txt`, and uploads it to the draft.
+  - `publish-release` marks the verified draft as published; versions with a hyphen suffix are
+    published as prereleases, stable versions are marked Latest. Already published releases are
+    never overwritten.
+  - **Optional signing secrets:** `MAC_CERTS`, `MAC_CERTS_PASSWORD` (plus `APPLE_ID`,
+    `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` for notarization) and `WINDOWS_CERTS`,
+    `WINDOWS_CERTS_PASSWORD`. Without these secrets the workflow builds unsigned artifacts.
 
 ## First-run, auth, and roles
 
@@ -448,8 +493,11 @@ frontend/   Next.js 16 static-export renderer (own package.json and lockfile)
   src/lib/       API clients (auth/users/audit/settings/catalog/orders/payments/store/tables/
                  kitchen/customers/coupons/reports/inventory), amount/date/quantity helpers,
                  auth store, prefs, messages, error hooks
+build/      Generated application icons (from assets/) used by electron-builder
 tests/      Node test suites (run under Electron's Node), helpers in tests/helpers/
-scripts/    Build, test runner, Electron-node wrapper, native rebuild, maintenance scripts
+scripts/    Build, test runner, Electron-node wrapper, native rebuild, release-assets helper
+.github/    CI and release GitHub Actions workflows
+electron-builder.yml  Packaging targets, icons, extraResources, and output configuration
 assets/     Supplied 7aseb brand assets, icons, and theme tokens (read-only source)
 docs/       Progress, decisions, and later architecture documentation
 FloCafe/    Reference-only upstream project; excluded from every build and check
