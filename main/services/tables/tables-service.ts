@@ -199,10 +199,7 @@ export function listTables(database: SqliteDatabase): DiningTable[] {
   return rows.map((row) => mapTable(row, orderByTable.get(row.id)));
 }
 
-function getDiningTableById(
-  database: SqliteDatabase,
-  tableId: string,
-): DiningTable | undefined {
+function getDiningTableById(database: SqliteDatabase, tableId: string): DiningTable | undefined {
   const row = getTableRow(database, tableId);
   if (!row) return undefined;
   return mapTable(row, findActiveOrderForTable(database, tableId));

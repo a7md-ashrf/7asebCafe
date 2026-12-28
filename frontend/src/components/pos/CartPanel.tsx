@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { basisPointsToPercentInput } from "@/lib/amount";
+import type { Customer } from "@/lib/customers-api";
 import { ORDER_TYPES, type Order, type OrderItem, type OrderType } from "@/lib/orders-api";
 import type { DiningTable } from "@/lib/tables-api";
 
@@ -26,9 +27,11 @@ interface CartPanelProps {
   currency: string;
   busy: boolean;
   tables: DiningTable[];
+  customers: Customer[];
   onNewOrder: () => void;
   onTypeChange: (orderType: OrderType) => void;
   onTableChange: (tableId: string | null) => void;
+  onCustomerChange: (customerId: string | null) => void;
   onNotesSave: (notes: string) => void;
   onIncrement: (item: OrderItem) => void;
   onDecrement: (item: OrderItem) => void;
@@ -45,9 +48,11 @@ export function CartPanel({
   currency,
   busy,
   tables,
+  customers,
   onNewOrder,
   onTypeChange,
   onTableChange,
+  onCustomerChange,
   onNotesSave,
   onIncrement,
   onDecrement,
@@ -171,6 +176,34 @@ export function CartPanel({
             )}
           </div>
         ) : null}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="pos-order-customer" className="text-xs text-muted">
+            {t("customer")}
+          </Label>
+          <Select
+            value={order.customerId ?? "none"}
+            disabled={!editable || busy}
+            onValueChange={(value) => {
+              const nextCustomerId = value === "none" ? null : value;
+              if (nextCustomerId !== order.customerId) onCustomerChange(nextCustomerId);
+            }}
+          >
+            <SelectTrigger id="pos-order-customer">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t("noCustomer")}</SelectItem>
+              {customers
+                .filter((customer) => customer.active || customer.id === order.customerId)
+                .map((customer) => (
+                  <SelectItem key={customer.id} value={customer.id}>
+                    {customer.name} · <span dir="ltr">{customer.phone}</span>
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         {netPaid > 0 ? <Alert variant="info">{t("partiallyPaidHint")}</Alert> : null}
 

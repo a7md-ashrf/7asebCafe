@@ -5,15 +5,26 @@ import { OrderStatusBadge } from "@/components/orders/OrderBadges";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { Money } from "@/components/ui/money";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { basisPointsToPercentInput } from "@/lib/amount";
+import type { Customer } from "@/lib/customers-api";
 import type { Order, OrderItem } from "@/lib/orders-api";
 
 interface WaiterOrderPanelProps {
   order: Order;
   currency: string;
   busy: boolean;
+  customers: Customer[];
   onBack: () => void;
+  onCustomerChange: (customerId: string | null) => void;
   onIncrement: (item: OrderItem) => void;
   onDecrement: (item: OrderItem) => void;
   onEditItem: (item: OrderItem) => void;
@@ -26,7 +37,9 @@ export function WaiterOrderPanel({
   order,
   currency,
   busy,
+  customers,
   onBack,
+  onCustomerChange,
   onIncrement,
   onDecrement,
   onEditItem,
@@ -64,6 +77,34 @@ export function WaiterOrderPanel({
       </CardHeader>
 
       <CardContent className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="waiter-order-customer" className="text-xs text-muted">
+            {t("customer")}
+          </Label>
+          <Select
+            value={order.customerId ?? "none"}
+            disabled={!editable || busy}
+            onValueChange={(value) => {
+              const nextCustomerId = value === "none" ? null : value;
+              if (nextCustomerId !== order.customerId) onCustomerChange(nextCustomerId);
+            }}
+          >
+            <SelectTrigger id="waiter-order-customer">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t("noCustomer")}</SelectItem>
+              {customers
+                .filter((customer) => customer.active || customer.id === order.customerId)
+                .map((customer) => (
+                  <SelectItem key={customer.id} value={customer.id}>
+                    {customer.name} · <span dir="ltr">{customer.phone}</span>
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </div>
+
         <div className="min-h-0 flex-1 overflow-y-auto pe-1">
           {order.items.length === 0 ? (
             <div className="flex min-h-24 items-center justify-center rounded-xl border border-dashed border-line bg-surface-2/40 px-4 py-6 text-center text-sm text-muted">

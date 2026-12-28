@@ -106,19 +106,6 @@ export const DESIGN_NAV_ITEM: NavItem = {
 
 const PRIMARY_NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 const ALL_NAV_ITEMS = [...PRIMARY_NAV_ITEMS, DESIGN_NAV_ITEM];
-const IMPLEMENTED_SLUGS = new Set([
-  "pos",
-  "orders",
-  "tables",
-  "products",
-  "staff",
-  "settings",
-  "audit",
-]);
-
-export const PLACEHOLDER_SLUGS: readonly string[] = PRIMARY_NAV_ITEMS.filter(
-  (item) => item.href !== "/" && !IMPLEMENTED_SLUGS.has(item.href.slice(1)),
-).map((item) => item.href.slice(1));
 
 export function findNavItem(pathname: string): NavItem | undefined {
   const target = normalizePathname(pathname);

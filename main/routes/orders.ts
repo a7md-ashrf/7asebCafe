@@ -17,6 +17,7 @@ import {
   type OrderMutationContext,
 } from "../services/orders/order-service";
 import { completeOrder, recordOrderPayment, refundOrder } from "../services/orders/payment-service";
+import { applyOrderCoupon, removeOrderCoupon } from "../services/coupons/coupon-service";
 
 function routeParam(request: Request, name: string): string {
   const value = request.params[name];
@@ -100,6 +101,21 @@ export function createOrdersRouter(database: SqliteDatabase, authService: AuthSe
       mutationContext(response),
     );
     response.status(201).json({ order });
+  });
+
+  router.post("/:id/coupon", manage, (request, response) => {
+    const order = applyOrderCoupon(
+      database,
+      routeParam(request, "id"),
+      request.body,
+      mutationContext(response),
+    );
+    response.json({ order });
+  });
+
+  router.delete("/:id/coupon", manage, (request, response) => {
+    const order = removeOrderCoupon(database, routeParam(request, "id"), mutationContext(response));
+    response.json({ order });
   });
 
   router.post("/:id/items", manage, (request, response) => {

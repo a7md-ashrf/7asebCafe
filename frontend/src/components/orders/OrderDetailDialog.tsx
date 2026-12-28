@@ -227,6 +227,16 @@ export function OrderDetailDialog({
               · {d("table")}: {order.tableName}
             </span>
           ) : null}
+          {order.customerName ? (
+            <span className="text-sm font-semibold text-muted">
+              · {d("customer")}: {order.customerName}
+            </span>
+          ) : null}
+          {order.couponCode ? (
+            <span className="text-sm font-semibold text-muted">
+              · {d("coupon")}: {order.couponCode}
+            </span>
+          ) : null}
           <span className="text-xs text-muted">{formatDateTime(order.createdAt, locale)}</span>
         </div>
 

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { Alert } from "@/components/ui/alert";
 import { AppIcon } from "@/components/ui/app-icon";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -79,6 +80,42 @@ function initialCharges(order: Order): ChargeRow[] {
   }));
 }
 
+function parseDiscount(
+  type: DiscountType,
+  rawValue: string,
+): { adjustment: Adjustment | null; invalid: "amount" | "percent" | null } {
+  if (type === "none") return { adjustment: null, invalid: null };
+  if (type === "fixed") {
+    const amountMinor = parseAmountToMinor(rawValue);
+    if (amountMinor === null) return { adjustment: null, invalid: "amount" };
+    return { adjustment: { type: "fixed", amountMinor }, invalid: null };
+  }
+  const basisPoints = parsePercentToBasisPoints(rawValue);
+  if (basisPoints === null) return { adjustment: null, invalid: "percent" };
+  return { adjustment: { type: "percent", basisPoints }, invalid: null };
+}
+
+function parseCharges(rows: readonly ChargeRow[]): {
+  charges: OrderChargeInput[];
+  invalid: "name" | "amount" | "percent" | null;
+} {
+  const parsed: OrderChargeInput[] = [];
+  for (const row of rows) {
+    const name = row.name.trim();
+    if (name.length < 1 || name.length > 80) return { charges: [], invalid: "name" };
+    if (row.type === "fixed") {
+      const amountMinor = parseAmountToMinor(row.value);
+      if (amountMinor === null) return { charges: [], invalid: "amount" };
+      parsed.push({ name, type: "fixed", amountMinor, taxable: row.taxable });
+    } else {
+      const basisPoints = parsePercentToBasisPoints(row.value);
+      if (basisPoints === null) return { charges: [], invalid: "percent" };
+      parsed.push({ name, type: "percent", basisPoints, taxable: row.taxable });
+    }
+  }
+  return { charges: parsed, invalid: null };
+}
+
 interface AdjustmentsDialogProps {
   order: Order;
   onClose: () => void;
@@ -90,11 +127,16 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
   const common = useTranslations("common");
   const describeError = useOrderErrorMessage();
 
+  const [currentOrder, setCurrentOrder] = useState(order);
   const [discountType, setDiscountType] = useState<DiscountType>(() => initialDiscountType(order));
   const [discountValue, setDiscountValue] = useState(() => initialDiscountValue(order));
   const [charges, setCharges] = useState<ChargeRow[]>(() => initialCharges(order));
+  const [couponCode, setCouponCode] = useState("");
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = saving || couponBusy;
 
   function updateCharge(key: string, patch: Partial<ChargeRow>): void {
     setError(null);
@@ -114,56 +156,87 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
     ]);
   }
 
+  async function handleApplyCoupon(): Promise<void> {
+    if (busy) return;
+    const code = couponCode.trim();
+    if (!code) {
+      setCouponError(t("adjustments.couponCodeRequired"));
+      return;
+    }
+    setCouponBusy(true);
+    setCouponError(null);
+    try {
+      const updated = await ordersApi.applyCoupon(currentOrder.id, code);
+      setCurrentOrder(updated);
+      setDiscountType("none");
+      setDiscountValue("");
+      setCouponCode("");
+      onSaved(updated);
+      toast.success(t("adjustments.couponApplied"));
+    } catch (problem) {
+      setCouponError(describeError(problem));
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+
+  async function handleRemoveCoupon(): Promise<void> {
+    if (busy) return;
+    setCouponBusy(true);
+    setCouponError(null);
+    try {
+      const updated = await ordersApi.removeCoupon(currentOrder.id);
+      setCurrentOrder(updated);
+      setDiscountType("none");
+      setDiscountValue("");
+      onSaved(updated);
+      toast.success(t("adjustments.couponRemoved"));
+    } catch (problem) {
+      setCouponError(describeError(problem));
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (saving) return;
+    if (busy) return;
     setError(null);
 
     let discount: Adjustment | null = null;
-    if (discountType === "fixed") {
-      const amountMinor = parseAmountToMinor(discountValue);
-      if (amountMinor === null) {
+    if (!currentOrder.couponCode) {
+      const parsedDiscount = parseDiscount(discountType, discountValue);
+      if (parsedDiscount.invalid === "amount") {
         setError(t("adjustments.invalidAmount"));
         return;
       }
-      discount = { type: "fixed", amountMinor };
-    } else if (discountType === "percent") {
-      const basisPoints = parsePercentToBasisPoints(discountValue);
-      if (basisPoints === null) {
+      if (parsedDiscount.invalid === "percent") {
         setError(t("adjustments.invalidPercent"));
         return;
       }
-      discount = { type: "percent", basisPoints };
+      discount = parsedDiscount.adjustment;
     }
 
-    const parsedCharges: OrderChargeInput[] = [];
-    for (const row of charges) {
-      const name = row.name.trim();
-      if (name.length < 1 || name.length > 80) {
-        setError(t("adjustments.missingName"));
-        return;
-      }
-      if (row.type === "fixed") {
-        const amountMinor = parseAmountToMinor(row.value);
-        if (amountMinor === null) {
-          setError(t("adjustments.invalidAmount"));
-          return;
-        }
-        parsedCharges.push({ name, type: "fixed", amountMinor, taxable: row.taxable });
-      } else {
-        const basisPoints = parsePercentToBasisPoints(row.value);
-        if (basisPoints === null) {
-          setError(t("adjustments.invalidPercent"));
-          return;
-        }
-        parsedCharges.push({ name, type: "percent", basisPoints, taxable: row.taxable });
-      }
+    const parsedCharges = parseCharges(charges);
+    if (parsedCharges.invalid === "name") {
+      setError(t("adjustments.missingName"));
+      return;
+    }
+    if (parsedCharges.invalid === "amount") {
+      setError(t("adjustments.invalidAmount"));
+      return;
+    }
+    if (parsedCharges.invalid === "percent") {
+      setError(t("adjustments.invalidPercent"));
+      return;
     }
 
-    const payload: UpdateOrderInput = { discount, charges: parsedCharges };
+    const payload: UpdateOrderInput = { charges: parsedCharges.charges };
+    if (!currentOrder.couponCode) payload.discount = discount;
+
     setSaving(true);
     try {
-      const updated = await ordersApi.update(order.id, payload);
+      const updated = await ordersApi.update(currentOrder.id, payload);
       onSaved(updated);
       toast.success(t("adjustments.saved"));
       onClose();
@@ -174,11 +247,13 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
     }
   }
 
+  const hasCoupon = currentOrder.couponCode !== null;
+
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !saving) onClose();
+        if (!next && !busy) onClose();
       }}
     >
       <DialogContent closeLabel={common("close")} className="max-w-xl">
@@ -190,53 +265,109 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
         <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)} noValidate>
           {error ? <Alert variant="error">{error}</Alert> : null}
 
-          <section className="space-y-3 rounded-xl border border-line p-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="adjust-discount-type">{t("adjustments.discountType")}</Label>
-                <Select
-                  value={discountType}
-                  onValueChange={(value) => {
-                    setDiscountType(value as DiscountType);
-                    setError(null);
-                  }}
+          <section className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-3">
+            {hasCoupon ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-muted">
+                    {t("adjustments.coupon")}
+                  </span>
+                  <Badge variant="brand">{currentOrder.couponCode}</Badge>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void handleRemoveCoupon()}
                 >
-                  <SelectTrigger id="adjust-discount-type">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t("adjustments.types.none")}</SelectItem>
-                    <SelectItem value="fixed">{t("adjustments.types.fixed")}</SelectItem>
-                    <SelectItem value="percent">{t("adjustments.types.percent")}</SelectItem>
-                  </SelectContent>
-                </Select>
+                  {t("adjustments.removeCoupon")}
+                </Button>
               </div>
-              {discountType !== "none" ? (
-                <div className="space-y-2">
-                  <Label htmlFor="adjust-discount-value">
-                    {discountType === "fixed" ? t("adjustments.amount") : t("adjustments.percent")}
-                  </Label>
+            ) : (
+              <>
+                <Label htmlFor="adjust-coupon-code">{t("adjustments.couponCode")}</Label>
+                <div className="flex flex-wrap gap-2">
                   <Input
-                    id="adjust-discount-value"
+                    id="adjust-coupon-code"
                     dir="ltr"
-                    inputMode="decimal"
                     autoComplete="off"
-                    value={discountValue}
-                    disabled={saving}
+                    maxLength={32}
+                    value={couponCode}
+                    disabled={busy}
+                    className="min-w-40 flex-1"
                     onChange={(event) => {
-                      setDiscountValue(event.target.value);
-                      setError(null);
+                      setCouponCode(event.target.value);
+                      setCouponError(null);
                     }}
                   />
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void handleApplyCoupon()}
+                  >
+                    {t("adjustments.applyCoupon")}
+                  </Button>
                 </div>
-              ) : null}
-            </div>
+              </>
+            )}
+            {couponError ? <Alert variant="error">{couponError}</Alert> : null}
+          </section>
+
+          <section className="space-y-3 rounded-xl border border-line p-3">
+            {hasCoupon ? (
+              <p className="text-sm leading-6 text-muted">
+                {t("adjustments.couponDiscountLocked")}
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="adjust-discount-type">{t("adjustments.discountType")}</Label>
+                  <Select
+                    value={discountType}
+                    onValueChange={(value) => {
+                      setDiscountType(value as DiscountType);
+                      setError(null);
+                    }}
+                  >
+                    <SelectTrigger id="adjust-discount-type">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{t("adjustments.types.none")}</SelectItem>
+                      <SelectItem value="fixed">{t("adjustments.types.fixed")}</SelectItem>
+                      <SelectItem value="percent">{t("adjustments.types.percent")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {discountType !== "none" ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="adjust-discount-value">
+                      {discountType === "fixed"
+                        ? t("adjustments.amount")
+                        : t("adjustments.percent")}
+                    </Label>
+                    <Input
+                      id="adjust-discount-value"
+                      dir="ltr"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={discountValue}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setDiscountValue(event.target.value);
+                        setError(null);
+                      }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            )}
           </section>
 
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-ink">{t("adjustments.charges")}</h3>
-              <Button variant="secondary" size="sm" onClick={addCharge} disabled={saving}>
+              <Button variant="secondary" size="sm" onClick={addCharge} disabled={busy}>
                 <AppIcon name="plus" />
                 {t("adjustments.addCharge")}
               </Button>
@@ -259,7 +390,7 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
                         variant="ghost"
                         size="icon"
                         aria-label={t("adjustments.removeCharge")}
-                        disabled={saving}
+                        disabled={busy}
                         onClick={() => removeCharge(row.key)}
                         className="text-danger hover:bg-danger/10 hover:text-danger"
                       >
@@ -270,7 +401,7 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
                       id={`charge-name-${row.key}`}
                       maxLength={80}
                       value={row.name}
-                      disabled={saving}
+                      disabled={busy}
                       placeholder={t("adjustments.chargeNamePlaceholder")}
                       onChange={(event) => updateCharge(row.key, { name: event.target.value })}
                     />
@@ -306,7 +437,7 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
                           inputMode="decimal"
                           autoComplete="off"
                           value={row.value}
-                          disabled={saving}
+                          disabled={busy}
                           onChange={(event) => updateCharge(row.key, { value: event.target.value })}
                         />
                       </div>
@@ -315,7 +446,7 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
                           type="checkbox"
                           className="h-4 w-4 accent-brand-600"
                           checked={row.taxable}
-                          disabled={saving}
+                          disabled={busy}
                           onChange={(event) =>
                             updateCharge(row.key, { taxable: event.target.checked })
                           }
@@ -330,10 +461,10 @@ export function AdjustmentsDialog({ order, onClose, onSaved }: AdjustmentsDialog
           </section>
 
           <DialogFooter>
-            <Button variant="secondary" onClick={onClose} disabled={saving}>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
               {common("cancel")}
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={busy}>
               {saving ? t("adjustments.saving") : t("adjustments.save")}
             </Button>
           </DialogFooter>

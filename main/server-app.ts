@@ -5,6 +5,7 @@ import { startHttpServer, type RunningServer } from "./http/running-server";
 import { assertStaticEntry, createServiceApp } from "./http/service-app";
 import { createAuthRouter } from "./routes/auth";
 import { createCatalogRouter } from "./routes/catalog";
+import { createCustomersRouter } from "./routes/customers";
 import { createOrdersRouter } from "./routes/orders";
 import { createStoreRouter } from "./routes/store";
 import { createTablesRouter } from "./routes/tables";
@@ -34,6 +35,7 @@ export function createServerApp(options: ServerAppOptions): Express {
       app.use("/api/auth", createAuthRouter(authService));
       app.use("/api/tables", createTablesRouter(options.database, authService));
       app.use("/api/orders", createOrdersRouter(options.database, authService));
+      app.use("/api/customers", createCustomersRouter(options.database, authService));
       app.use("/api/store", createStoreRouter(options.database, authService));
       app.use("/api/catalog", createCatalogRouter(options.database, authService, options.mediaDir));
     },

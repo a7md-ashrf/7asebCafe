@@ -6,9 +6,13 @@ import { assertStaticEntry, createServiceApp } from "./http/service-app";
 import { createAuditRouter } from "./routes/audit";
 import { createAuthRouter } from "./routes/auth";
 import { createCatalogRouter } from "./routes/catalog";
+import { createCouponsRouter } from "./routes/coupons";
+import { createCustomersRouter } from "./routes/customers";
+import { createInventoryRouter } from "./routes/inventory";
 import { createKitchenRouter } from "./routes/kitchen";
 import { createOrdersRouter } from "./routes/orders";
 import { createPaymentMethodsRouter } from "./routes/payment-methods";
+import { createReportsRouter } from "./routes/reports";
 import { createSettingsRouter } from "./routes/settings";
 import { createStoreRouter } from "./routes/store";
 import { createTablesRouter } from "./routes/tables";
@@ -41,9 +45,13 @@ export function createPosApp(options: PosServerOptions): Express {
       app.use("/api/audit", createAuditRouter(options.database, authService));
       app.use("/api/settings", createSettingsRouter(options.database, authService));
       app.use("/api/orders", createOrdersRouter(options.database, authService));
+      app.use("/api/customers", createCustomersRouter(options.database, authService));
+      app.use("/api/inventory", createInventoryRouter(options.database, authService));
+      app.use("/api/coupons", createCouponsRouter(options.database, authService));
       app.use("/api/tables", createTablesRouter(options.database, authService));
       app.use("/api/kitchen", createKitchenRouter(options.database, authService));
       app.use("/api/payment-methods", createPaymentMethodsRouter(options.database, authService));
+      app.use("/api/reports", createReportsRouter(options.database, authService));
       app.use("/api/store", createStoreRouter(options.database, authService));
       app.use("/api/catalog", createCatalogRouter(options.database, authService, options.mediaDir));
     },

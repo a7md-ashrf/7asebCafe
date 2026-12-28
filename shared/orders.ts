@@ -60,6 +60,10 @@ export interface Order {
   status: OrderStatus;
   tableId: string | null;
   tableName: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  couponId: string | null;
+  couponCode: string | null;
   notes: string;
   discount: Adjustment | null;
   charges: OrderCharge[];
@@ -92,6 +96,10 @@ export interface OrderSummary {
   status: OrderStatus;
   tableId: string | null;
   tableName: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  couponId: string | null;
+  couponCode: string | null;
   notes: string;
   itemCount: number;
   subtotalMinor: number;
@@ -111,6 +119,7 @@ export interface OrderSummary {
 export interface CreateOrderInput {
   orderType: OrderType;
   tableId: string | null;
+  customerId: string | null;
   notes: string;
 }
 
@@ -123,6 +132,7 @@ export interface ParsedOrderCharge {
 export interface UpdateOrderPatch {
   orderType?: OrderType;
   tableId?: string | null;
+  customerId?: string | null;
   notes?: string;
   discount?: Adjustment | null;
   charges?: ParsedOrderCharge[];
@@ -319,7 +329,7 @@ function parseAddonSelections(
 export function parseCreateOrderInput(input: unknown): CreateOrderInput {
   const data = requireRecord(input, "order");
   const issues: ValidationIssue[] = [];
-  rejectUnknownKeys(data, new Set(["orderType", "notes", "tableId"]), issues);
+  rejectUnknownKeys(data, new Set(["orderType", "notes", "tableId", "customerId"]), issues);
 
   const orderType =
     data.orderType === undefined
@@ -330,8 +340,15 @@ export function parseCreateOrderInput(input: unknown): CreateOrderInput {
   if (data.tableId !== undefined && data.tableId !== null) {
     tableId = validateId(data.tableId, "tableId", issues) ?? null;
   }
+  let customerId: string | null = null;
+  if (data.customerId !== undefined && data.customerId !== null) {
+    customerId = validateId(data.customerId, "customerId", issues) ?? null;
+  }
 
-  return finish({ orderType: orderType as OrderType, tableId, notes: notes as string }, issues);
+  return finish(
+    { orderType: orderType as OrderType, tableId, customerId, notes: notes as string },
+    issues,
+  );
 }
 
 export function parseUpdateOrderInput(input: unknown): UpdateOrderPatch {
@@ -339,7 +356,7 @@ export function parseUpdateOrderInput(input: unknown): UpdateOrderPatch {
   const issues: ValidationIssue[] = [];
   rejectUnknownKeys(
     data,
-    new Set(["orderType", "tableId", "notes", "discount", "charges"]),
+    new Set(["orderType", "tableId", "customerId", "notes", "discount", "charges"]),
     issues,
   );
   if (Object.keys(data).length === 0) {
@@ -357,6 +374,14 @@ export function parseUpdateOrderInput(input: unknown): UpdateOrderPatch {
     } else {
       const tableId = validateId(data.tableId, "tableId", issues);
       if (tableId !== undefined) patch.tableId = tableId;
+    }
+  }
+  if ("customerId" in data) {
+    if (data.customerId === null) {
+      patch.customerId = null;
+    } else {
+      const customerId = validateId(data.customerId, "customerId", issues);
+      if (customerId !== undefined) patch.customerId = customerId;
     }
   }
   if ("notes" in data) {

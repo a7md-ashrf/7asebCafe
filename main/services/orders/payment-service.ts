@@ -9,6 +9,8 @@ import {
 } from "../../../shared/payments";
 import type { SqliteDatabase } from "../../db/connection";
 import { recordAuditEvent } from "../audit-log";
+import { awardLoyaltyForOrder } from "../customers/loyalty-service";
+import { consumeInventoryForOrder } from "../inventory/consumption-service";
 import { ServiceError } from "../service-error";
 import { getOrderPaymentTotals } from "./order-ledger";
 import {
@@ -163,6 +165,7 @@ export function recordOrderPayment(
 
     const newNetPaidMinor = totals.netPaidMinor + amountMinor;
     const completed = order.total_minor - newNetPaidMinor === 0;
+    let loyaltyPointsAwarded = 0;
     if (completed) {
       database
         .prepare(
@@ -170,6 +173,8 @@ export function recordOrderPayment(
         )
         .run(timestamp, timestamp, orderId);
       insertStatusHistory(database, orderId, "open", "completed", context.actor.id, timestamp);
+      loyaltyPointsAwarded = awardLoyaltyForOrder(database, orderId, timestamp, context.actor);
+      consumeInventoryForOrder(database, orderId, timestamp, context.actor);
     } else {
       database.prepare("UPDATE orders SET updated_at = ? WHERE id = ?").run(timestamp, orderId);
     }
@@ -204,6 +209,7 @@ export function recordOrderPayment(
           orderNumber: order.order_number,
           totalMinor: order.total_minor,
           amountPaidMinor: totals.paidMinor + amountMinor,
+          loyaltyPointsAwarded,
         },
         operationId: context.operationId,
         createdAt: timestamp,
@@ -249,6 +255,8 @@ export function completeOrder(
       )
       .run(timestamp, timestamp, orderId);
     insertStatusHistory(database, orderId, "open", "completed", context.actor.id, timestamp);
+    const loyaltyPointsAwarded = awardLoyaltyForOrder(database, orderId, timestamp, context.actor);
+    consumeInventoryForOrder(database, orderId, timestamp, context.actor);
     recordAuditEvent(database, {
       actor: context.actor,
       action: "order.completed",
@@ -259,6 +267,7 @@ export function completeOrder(
         totalMinor: order.total_minor,
         amountPaidMinor: totals.paidMinor,
         zeroTotal: order.total_minor === 0,
+        loyaltyPointsAwarded,
       },
       operationId: context.operationId,
       createdAt: timestamp,

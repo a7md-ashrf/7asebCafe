@@ -47,6 +47,10 @@ export interface OrderRow {
   order_type: OrderType;
   status: OrderStatus;
   table_id: string | null;
+  customer_id: string | null;
+  coupon_id: string | null;
+  coupon_code: string | null;
+  loyalty_points_awarded: number;
   notes: string;
   discount_type: "fixed" | "percent" | null;
   discount_value: number;
@@ -153,6 +157,22 @@ function getTableName(database: SqliteDatabase, tableId: string): string | null 
     | { name: string }
     | undefined;
   return row?.name ?? null;
+}
+
+function getCustomerName(database: SqliteDatabase, customerId: string): string | null {
+  const row = database.prepare("SELECT name FROM customers WHERE id = ?").get(customerId) as
+    | { name: string }
+    | undefined;
+  return row?.name ?? null;
+}
+
+function requireAssignableCustomer(database: SqliteDatabase, customerId: string): void {
+  const row = database.prepare("SELECT id, active FROM customers WHERE id = ?").get(customerId) as
+    | { id: string; active: number }
+    | undefined;
+  if (!row || row.active !== 1) {
+    throw new ValidationError([{ field: "customerId", message: "Customer is not available" }]);
+  }
 }
 
 function requireAssignableTable(database: SqliteDatabase, tableId: string): void {
@@ -276,7 +296,7 @@ function computeOrderPricing(database: SqliteDatabase, order: OrderRow): OrderPr
   return { itemRows, addonRows, chargeRows, priced };
 }
 
-function recalculateOrderTotals(
+export function recalculateOrderTotals(
   database: SqliteDatabase,
   orderId: string,
   timestamp: string,
@@ -362,6 +382,10 @@ export function buildOrder(database: SqliteDatabase, orderId: string): Order {
     status: row.status,
     tableId: row.table_id,
     tableName: row.table_id ? getTableName(database, row.table_id) : null,
+    customerId: row.customer_id,
+    customerName: row.customer_id ? getCustomerName(database, row.customer_id) : null,
+    couponId: row.coupon_id,
+    couponCode: row.coupon_code,
     notes: row.notes,
     discount: adjustmentFromColumns(row.discount_type, row.discount_value),
     charges,
@@ -416,7 +440,7 @@ function assertNoNetPayments(database: SqliteDatabase, orderId: string, action: 
   }
 }
 
-function requireEditableOrder(database: SqliteDatabase, orderId: string): OrderRow {
+export function requireEditableOrder(database: SqliteDatabase, orderId: string): OrderRow {
   const row = requireOrderRow(database, orderId);
   if (row.status !== "open") {
     throw new ServiceError(
@@ -460,6 +484,7 @@ export function createOrder(
       requireAssignableTable(database, parsed.tableId);
       assertTableFree(database, parsed.tableId);
     }
+    if (parsed.customerId !== null) requireAssignableCustomer(database, parsed.customerId);
 
     const next = database
       .prepare("SELECT COALESCE(MAX(order_number), 0) + 1 AS next FROM orders")
@@ -468,17 +493,18 @@ export function createOrder(
     database
       .prepare(
         `INSERT INTO orders (
-          id, order_number, order_type, status, table_id, notes,
+          id, order_number, order_type, status, table_id, customer_id, notes,
           discount_type, discount_value, subtotal_minor, discount_minor, charges_total_minor,
           tax_enabled, tax_rate_bps, tax_minor, total_minor,
           created_by_user_id, created_at, updated_at
-        ) VALUES (?, ?, ?, 'open', ?, ?, NULL, 0, 0, 0, 0, ?, ?, 0, 0, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, 'open', ?, ?, ?, NULL, 0, 0, 0, 0, ?, ?, 0, 0, ?, ?, ?)`,
       )
       .run(
         orderId,
         next.next,
         parsed.orderType,
         parsed.tableId,
+        parsed.customerId,
         parsed.notes,
         settings.taxEnabled ? 1 : 0,
         taxRateBps,
@@ -497,6 +523,7 @@ export function createOrder(
         orderNumber: next.next,
         orderType: parsed.orderType,
         ...(parsed.tableId ? { tableId: parsed.tableId } : {}),
+        ...(parsed.customerId ? { customerId: parsed.customerId } : {}),
       },
       operationId: context.operationId,
       createdAt: timestamp,
@@ -531,6 +558,7 @@ export function listOrders(database: SqliteDatabase, rawQuery: unknown): OrderSu
         SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id
       ) AS item_count,
       (SELECT name FROM dining_tables t WHERE t.id = o.table_id) AS table_name,
+      (SELECT name FROM customers c WHERE c.id = o.customer_id) AS customer_name,
       COALESCE((
         SELECT SUM(p.amount_minor) FROM order_payments p WHERE p.order_id = o.id
       ), 0) AS paid_minor,
@@ -544,6 +572,7 @@ export function listOrders(database: SqliteDatabase, rawQuery: unknown): OrderSu
     OrderRow & {
       item_count: number;
       table_name: string | null;
+      customer_name: string | null;
       paid_minor: number;
       refunded_minor: number;
     }
@@ -556,6 +585,10 @@ export function listOrders(database: SqliteDatabase, rawQuery: unknown): OrderSu
     status: row.status,
     tableId: row.table_id,
     tableName: row.table_name,
+    customerId: row.customer_id,
+    customerName: row.customer_name,
+    couponId: row.coupon_id,
+    couponCode: row.coupon_code,
     notes: row.notes,
     itemCount: row.item_count,
     subtotalMinor: row.subtotal_minor,
@@ -588,7 +621,22 @@ export function updateOrder(
 
   database.transaction(() => {
     const row = requireEditableOrder(database, orderId);
+    if (patch.discount !== undefined && row.coupon_code !== null) {
+      throw new ServiceError(
+        409,
+        "coupon_applied",
+        "Remove the coupon before changing the discount",
+      );
+    }
     const nextOrderType = patch.orderType ?? row.order_type;
+    const nextCustomerId = patch.customerId !== undefined ? patch.customerId : row.customer_id;
+    if (
+      patch.customerId !== undefined &&
+      patch.customerId !== null &&
+      patch.customerId !== row.customer_id
+    ) {
+      requireAssignableCustomer(database, patch.customerId);
+    }
     let nextTableId = patch.tableId !== undefined ? patch.tableId : row.table_id;
     if (
       patch.orderType !== undefined &&
@@ -648,13 +696,14 @@ export function updateOrder(
     database
       .prepare(
         `UPDATE orders SET
-          order_type = ?, table_id = ?, notes = ?, discount_type = ?, discount_value = ?,
-          updated_at = ?
+          order_type = ?, table_id = ?, customer_id = ?, notes = ?, discount_type = ?,
+          discount_value = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
         nextOrderType,
         nextTableId,
+        nextCustomerId,
         patch.notes ?? row.notes,
         discountType,
         discountValue,

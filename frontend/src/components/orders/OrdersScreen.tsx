@@ -236,8 +236,10 @@ export function OrdersScreen() {
               <TableRow key={order.id}>
                 <TableCell>
                   <div className="font-extrabold text-ink">#{order.orderNumber}</div>
-                  {order.tableName ? (
-                    <div className="text-xs text-muted">{order.tableName}</div>
+                  {order.tableName || order.customerName ? (
+                    <div className="text-xs text-muted">
+                      {[order.tableName, order.customerName].filter(Boolean).join(" · ")}
+                    </div>
                   ) : null}
                 </TableCell>
                 <TableCell>

@@ -1,167 +1,172 @@
 # 7aseb POS agent guide
 
 7aseb is a clean-room, offline-first café/restaurant POS (TypeScript, Electron, Express 5,
-Next.js 16 static export, React 19, SQLite via `better-sqlite3`). The project root is this
-directory.
+Next.js 16 static export, React 19, SQLite via `better-sqlite3`). Root is this directory.
 
 ## Hard rules
 
-- **Never touch git.** Do not run git commands or edit/delete `.git`, `.gitignore`, `FloCafe/.git`,
-  or any VCS metadata. The owner manages source control separately.
-- **Never copy FloCafe.** `FloCafe/` is a read-only behavioral reference. Do not import, copy,
-  adapt, or include its source, tests, migrations, CSS, strings, translations, docs, or branding.
-  It is excluded from all tooling and build scopes. New code must be original.
+- **Never touch git** (no git commands; never edit `.git`, `.gitignore`, `FloCafe/.git` or VCS
+  metadata); owner manages source control.
+- **Never copy FloCafe.** `FloCafe/` is a read-only behavioral reference; do not import, copy, adapt
+  or include its source, tests, migrations, CSS, strings, translations, docs, or branding. It is
+  excluded from tooling/build; new code must be original.
 - **All 7aseb visual assets come from `assets/`** (logos, loaders, favicon, icon SVGs, theme
-  tokens). Treat `assets/` and `FloCafe/` as read-only inputs.
-- Use the local Node binary: `export PATH="$HOME/.nvm/versions/node/v24.7.0/bin:$PATH"` (Node ≥22.12).
+  tokens); treat `assets/` and `FloCafe/` as read-only inputs.
+- Use local Node: `export PATH="$HOME/.nvm/versions/node/v24.7.0/bin:$PATH"` (≥22.12).
 
 ## Layout and boundaries
 
-- `main/` — Electron lifecycle/preload/Express services/build helpers: `db/` (SQLite, migrations,
-  backups, data paths, repos), `http/` (service app, operation IDs, errors, rate limits, auth
-  middleware, `/media`), `routes/` (auth, users, settings, audit, catalog, orders, payment-methods,
-  store, tables, kitchen), `services/` (auth, users, settings, audit, credentials, catalog/*,
-  orders/*, payments/*, tables/*, kitchen/*), `security/jwt-secret.ts`, `logging/logger.ts`.
+- `main/` — Electron lifecycle/preload/Express/build helpers: `db/` (SQLite, migrations, backups,
+  repos), `http/` (service app, errors, rate limits, auth middleware, `/media`), `routes/` +
+  `services/` (per-domain: auth, users, settings, audit, catalog, orders, payments, store, tables,
+  kitchen, customers, coupons, reports, inventory), `security/`, `logging/`.
 - `shared/` — pure code (no Electron/DOM/React/DB): auth, permissions, settings, catalog, CSV,
-  money/pricing, orders/payments, tables, kitchen, errors, ports, CSP.
-- `frontend/` — own package/lockfile; static export only. `src/app/(app)/` guarded shell (`/`, `/pos`,
-  `/orders`, `/tables`, `/products`, `/settings`, `/staff`, `/audit`, `/design`, `[...slug]`);
-  `/setup`, `/login`, standalone `/kds` & `/server` outside. `components/`: `ui/`, `auth/`,
-  `catalog/`, `pos/`, `orders/`, `tables/`, `kds/`, `waiter/`, `settings/`, `service/`, `shell/`,
-  `providers/`. `lib/`: API clients (auth/users/audit/settings/catalog/orders/payments/store/
-  tables/kitchen), `amount.ts`, auth store/token, prefs, navigation, messages, error hooks.
-- `tests/` — `node:test` + `tsx` + `supertest` via `scripts/run-tests.cjs`; helpers in `tests/helpers/`.
-- `scripts/` — build/test/electron-node/rebuild scripts; `dev-server.js` runs all services.
+  money/pricing, orders/payments, tables, kitchen, customers/coupons, reports, inventory, errors,
+  ports, CSP.
+- `frontend/` — own package/lockfile, static export only. `src/app/(app)/` guarded shell (`/`,
+  `/pos`, `/orders`, `/tables`, `/customers`, `/reports`, `/products`, `/inventory`, `/settings`,
+  `/staff`, `/audit`, `/design`); `/setup`, `/login`, `/kds`, `/server` outside. `components/`:
+  `ui/`, `auth/`, `catalog/`, `pos/`, `orders/`, `tables/`, `customers/`, `reports/`, `inventory/`,
+  `kds/`, `waiter/`, `settings/`, `service/`, `shell/`, `providers/`. `lib/`: API clients,
+  amount/date/quantity helpers, auth store/token, prefs, navigation, messages, error hooks.
+- `tests/` (`node:test` + `tsx` + `supertest` via `scripts/run-tests.cjs`, helpers in
+  `tests/helpers/`) and `scripts/` (build/test/electron-node/rebuild; `dev-server.js`).
 
 ## Services and entry points
 
-- POS: `main/server.ts` → `:3001` (`PORT`); mounts `/api/auth`, `/api/users`, `/api/settings`,
-  `/api/audit`, `/api/catalog`, `/api/orders`, `/api/tables`, `/api/kitchen`, `/api/payment-methods`,
-  `/api/store`; serves `/media` + static UI. Electron/`dev-server.js` open DB, load/generate JWT
-  secret, share DB/mediaDir/secret, close DB on shutdown.
-- KDS `main/kds-server.ts` :3002 (`KDS_PORT`): `/api/auth`, `/api/kitchen`, `/api/store` + `/kds/`
-  UI. Server App `main/server-app.ts` :3003 (`SERVER_APP_PORT`): `/api/auth`, `/api/tables`,
-  `/api/orders`, `/api/catalog`, `/api/store`, `/media` + `/server/` UI. Both share DB/JWT, bind
-  `127.0.0.1` (LAN/pairing deferred); Electron starts POS then auxiliary services best-effort.
-- Main builds to `dist/main/index.js`; preload `main/preload.ts`. Window/security policy
+- POS: `main/server.ts` → `:3001` (`PORT`); mounts auth, users, settings, audit, catalog, orders,
+  tables, kitchen, payment-methods, store, customers, coupons, reports, inventory APIs; serves
+  `/media` + static UI. Electron/`dev-server.js` share DB/mediaDir/JWT secret and close DB on
+  shutdown.
+- KDS `main/kds-server.ts` :3002 (`KDS_PORT`): auth, kitchen, store + `/kds/`. Server App
+  `main/server-app.ts` :3003 (`SERVER_APP_PORT`): auth, tables, orders, catalog, customers, store,
+  `/media` + `/server/`. Both share DB/JWT, bind `127.0.0.1` (LAN/pairing deferred); Electron starts
+  POS then auxiliary services best-effort.
+- `dist/main/index.js` built from `main/`; preload `main/preload.ts`. Window/security policy
   (`contextIsolation`, `sandbox`, no `nodeIntegration`, CSP) must never weaken. Static export
   `frontend/out`: `output: "export"`, `trailingSlash`, `images.unoptimized`, `turbopack.root` pinned.
 
 ## Commands (run from project root)
 
 ```sh
-export PATH="$HOME/.nvm/versions/node/v24.7.0/bin:$PATH"
 npm install && npm --prefix frontend install
-npm run build               # backend + frontend builds
-npm run dev                 # clean ports, build, Electron
-npm run dev:server          # POS :3001 + KDS :3002 + Server App :3003
-npm run dev:frontend        # Next dev
-npm run lint
-npm run format
-npm run format:check
-npm run typecheck
-npm test                    # Electron Node; optional test file arg
+npm run dev          # build + clean ports + Electron
+npm run dev:server   # POS :3001 + KDS :3002 + Server App :3003
+npm run dev:frontend # Next dev
+npm run build        # backend + frontend builds
+npm run lint && npm run format && npm run format:check && npm run typecheck
+npm test             # Electron Node; optional test file arg
 npm run rebuild:native
-npm run verify              # all checks + builds
+npm run verify       # all checks + builds
 ```
 
 - `npm install` runs `postinstall` → `scripts/rebuild-native.cjs`. Tests/`dev:server` must use
-  Electron Node via `scripts/run-tests.cjs`/`run-electron-node.cjs` (`ELECTRON_RUN_AS_NODE=1`);
-  build backend before `dev:server`/`electron .`. Root tsconfig checks `main/`+`shared/`+`tests/`
-  (build: `tsconfig.build.json`, `NodeNext`); frontend has own lint/format config.
+  Electron Node (`scripts/run-tests.cjs`/`run-electron-node.cjs`, `ELECTRON_RUN_AS_NODE=1`); build
+  backend before `dev:server`/`electron .`. Root tsconfig checks `main/`+`shared/`+`tests/`
+  (build: `tsconfig.build.json`, `NodeNext`); frontend has its own lint/format config.
 
 ## Frontend conventions
 
 - Prefs (`sevenaseb:preferences`) change only via `lib/preferences.ts`; `PREFERENCES_INIT_SCRIPT`
-  pre-paints `lang`/`dir`/`.dark`. Use `normalizePathname`/`isPathActive` for route checks.
-- Translations live in both `messages/ar.ts` and `messages/en.ts` (`MISSING_MESSAGE` does not fail
-  the build — inspect output).
-- Semantic tokens only (never raw hex outside `globals.css`, `lib/theme-palette.ts`,
-  `main/window-options.ts`). `AppIcon` renders `public/icons/*.svg` masks; keep `lib/icon-names.ts`
-  in sync; `/design` is unlisted.
-- Controls default 44px (`min-h-11`; `sm` buttons dense toolbars only). Use logical spacing
+  pre-paints `lang`/`dir`/`.dark`. Route checks use `normalizePathname`/`isPathActive`; polling
+  screens guard stale responses with request ids. Translations live in both `messages/ar.ts` and
+  `messages/en.ts` (`MISSING_MESSAGE` doesn't fail builds — inspect output).
+- Semantic tokens only (raw hex only in `globals.css`, `lib/theme-palette.ts`,
+  `main/window-options.ts`). `AppIcon` masks `public/icons/*.svg` (keep `lib/icon-names.ts` sync);
+  `/design` unlisted. Controls default 44px (`min-h-11`; `sm` dense toolbars only); logical spacing
   (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`) for RTL.
 - **Auth UI:** token in `localStorage` (`sevenaseb:auth`, `lib/auth-token.ts`); `api-client.ts` adds
-  Bearer. `auth-store.ts` owns session/permissions; `AuthGuard` guards `(app)`; `/kds` & `/server`
-  use `ServiceAuthGate`/`ServiceHeader` on their own origins (same DB/secret sessions). Sidebar
-  filtering is UI only. Implemented pages (`/pos`, `/orders`, `/tables`, `/settings`, `/staff`,
-  `/audit`) are excluded from `PLACEHOLDER_SLUGS` via `IMPLEMENTED_SLUGS`; screens read currency from
-  `/api/store/profile`, not `/api/settings`.
-- Polling screens use request-id/sequence guards so stale responses never overwrite newer state.
+  Bearer; `auth-store.ts` owns session/permissions; `AuthGuard` guards `(app)`; `/kds` & `/server`
+  use `ServiceAuthGate`/`ServiceHeader`; sidebar filtering is UI only. All sidebar modules are
+  implemented; screens read currency from `/api/store/profile`, not `/api/settings`.
 
 ## Backend data, API, and auth conventions
 
-- **Data dirs:** Electron `SEVENASEB_DATA_DIR` or `app.getPath("userData")`; `dev:server` env or
-  `./.data`. `resolveDataPaths` gives `7aseb.db`, `backups/`, `media/`. JWT secret: `JWT_SECRET`
-  (min 32 chars) or generated `<dataDir>/jwt-secret` (0600); never log/expose it.
+- **Data dirs:** Electron `SEVENASEB_DATA_DIR` or `app.getPath("userData")`; `dev:server` env/`./.data`;
+  `resolveDataPaths` → `7aseb.db`, `backups/`, `media/`. JWT secret: `JWT_SECRET` (≥32) or
+  generated `<dataDir>/jwt-secret` (0600); never log/expose.
 - **Migrations:** add `main/db/migrations/NNNN-name.ts`, append to `MIGRATIONS`; never edit applied
-  migrations. `schema_migrations` is authoritative, `app_meta.schema_version` mirrors it,
-  transactional; existing DBs get `pre-migration-*.db` backups; newer DBs throw
-  `DatabaseVersionError` untouched. Add fresh + upgrade tests.
-- **Auth:** bcrypt cost 10; JWT HS256 (issuer `7aseb-pos`, audience `7aseb-api`, 12h TTL); `jti`
-  checked against `sessions`, user fetched per request. Protected routes: `requireAuth` then
-  `requirePermission`. Password change/deactivation revokes sessions; last active owner/
-  self-deactivation guarded. Master PIN hash under `auth.masterPinHash` (never exposed).
-- **Settings/users/audit:** settings JSON at `app.settings` (GET `settings.view`, PATCH
+  ones. `schema_migrations` authoritative, `app_meta.schema_version` mirrors it; upgrades create
+  `pre-migration-*.db` backups; newer DBs throw `DatabaseVersionError`. Test fresh + upgrade.
+- **Auth:** bcrypt 10; JWT HS256 (`7aseb-pos`/`7aseb-api`, 12h); `jti` checked in `sessions`, user
+  loaded per request. Routes use `requireAuth` then `requirePermission`. Password change/
+  deactivation revokes sessions; last active owner/self-deactivation guarded. Master PIN hash at
+  `auth.masterPinHash` (never exposed).
+- **Settings/users/audit:** JSON settings at `app.settings` (GET `settings.view`, PATCH
   `settings.manage` + audit); users list `staff.view`, create/update `staff.manage` (no hashes;
   usernames lowercase/immutable); audit via `recordAuditEvent` (no secrets),
-  `GET /api/audit?limit=1..200&beforeId` (`audit.view`, newest first).
-- **HTTP:** `X-Operation-Id` + error envelope `{ error: { code, message, issues?, operationId? } }`.
-  `ValidationError`→400 `validation_error`; `ServiceError`→its status/code; malformed JSON→400
-  `invalid_json`; oversized→413; unknown `/api`→404 `not_found`; rate limit→429 `rate_limited`
-  (600/min `/api`, 30/min auth-sensitive); unhandled→500 `internal_error` (log only). Frontend uses
-  `api-client.ts` (same-origin `/api/`, JSON, operation IDs, bearer, `ApiError`).
-- **Catalog:** `0003-catalog` (categories, products, variants, addon_groups, addons,
-  product_addon_groups); integer `priceMinor`, sort ≥0, `active`; category delete nulls product
-  category; product/group delete cascades. `/api/catalog`: CRUD + filters (`search`, `categoryId`,
-  `active`), variants, add-on assignment, image PUT/DELETE, CSV export/import; `catalog.view`
-  reads/exports, `catalog.manage` mutates. Images: data URL ≤5MB → `sharp` WebP ≤800×800 in
-  `media/products/<uuid>.webp` served `/media/products/...` (old files deleted on replace/remove/
-  delete). CSV `{fileName,csv}` / `{csv}` ≤2MB validated before one transaction. See D-019..D-021.
-- **Orders/payments:** pricing in `shared/money.ts` + `pricing.ts` (integer minor units, 100 bps =
-  1%, half-up once per order-level calc; line = unit×qty + addon(price×qty)×qty; fixed/percent
-  discount capped at subtotal; fixed/percent charges on discounted subtotal with `taxable`; flat
-  tax snapshot on discounted subtotal + taxable charges). `shared/orders.ts`/`payments.ts` reject
-  unknown price/total fields; active add-on groups enforce required/min/max bounds. `0004-orders` +
-  `0005-payments` per D-023..D-028. `/api/orders`: list filters, create/get/
-  patch, item add/update/delete, hold/resume/cancel, `POST /:id/payments` (split/multi-tender,
-  cash tender/change, auto-completes at zero), `POST /:id/complete` (zero-total), `POST /:id/refunds`
+  `GET /api/audit?limit=1..200&beforeId` (`audit.view`).
+- **HTTP:** `X-Operation-Id` + `{ error: { code, message, issues?, operationId? } }`;
+  `ValidationError`→400 `validation_error`, `ServiceError`→its code, bad JSON→400, oversized→413,
+  unknown `/api`→404, rate limit→429 (600/min `/api`, 30/min auth), unhandled→500 (log only).
+  Frontend `api-client.ts` (same-origin `/api/`, JSON, operation IDs, bearer, `ApiError`).
+- **Catalog:** `0003-catalog` tables; integer `priceMinor`, sort ≥0, `active`; category delete
+  nulls product category; product/group delete cascades. `/api/catalog` CRUD/filters (`search`,
+  `categoryId`, `active`), variants, add-on assignment, images (data URL ≤5MB → `sharp` WebP
+  ≤800×800 in `media/products/`), CSV export/import ≤2MB transactional; `catalog.view`/
+  `catalog.manage` (D-019..D-021).
+- **Orders/payments:** `shared/money.ts` + `pricing.ts` integer minor units, 100 bps=1%, half-up
+  once per order-level calc (fixed/percent discount/charge, flat tax snapshot; D-023..D-028);
+  parsers reject unknown price/total fields; active add-on groups enforce bounds. `/api/orders`:
+  list filters, create/get/patch, items, hold/resume/cancel, `POST /:id/payments` (split/multi-
+  tender, cash tender/change, auto-complete), `POST /:id/complete` (zero-total), `POST /:id/refunds`
   (completed/open ≤ net paid). Only `open` editable; edits/hold/cancel → `409 order_has_payments`
-  while net paid > 0 (refunds restore). Transitions `open→held`, `held→open`, `open|held→cancelled`,
-  `open→completed`; history + audit `order.*`. `orders.view` read / `orders.manage` write (chef
-  view-only); server resolves active catalog, recomputes totals transactionally.
-  `/api/payment-methods` (list `orders.view`, manage `settings.manage`), `/api/store/profile`
-  (any auth display-safe store fields).
-- **Tables/kitchen:** `0006-tables-kitchen` adds `floors`, `dining_tables`, `orders.table_id`
-  (SET NULL; partial unique index one active `open|held` order per table), `order_items.kitchen_status`
-  (`pending|preparing|ready|served`) + `kitchen_updated_at` (legacy completed/cancelled items become
-  `served`). Only `dine_in` holds an active table; type change away clears it; tables with active
-  orders can't be deactivated/deleted, floors with active orders can't be deleted; conflicts →
-  `409 table_occupied`. `/api/tables` CRUD (`tables.view`/`tables.manage`, audit `floor.*`/`table.*`)
-  returns derived status + active order. `/api/kitchen`: `GET /tickets` (`kitchen.view`) oldest-first
-  open **and paid** orders with ≥1 non-served item (held/cancelled excluded; paid stays until served;
-  new items reappear pending); `PATCH /tickets/:orderId/items` (`kitchen.manage`, `{itemIds,
-  kitchenStatus}`) validates ownership/state (`order_not_in_kitchen`), audits
-  `kitchen.item_status_changed`, returns `{ticket|null}`. UI: `/tables`, `/pos` table selector +
-  `?order=<id>` load/resume, `/orders` table + kitchen badges, `/kds` 3-column board (5s polling),
-  `/server` waiter app (table picker/menu/item dialog/hold/cancel, no payments).
+  while net paid >0. Transitions `open→held`, `held→open`, `open|held→cancelled`, `open→completed`;
+  audit `order.*`. `orders.view`/`orders.manage` (chef view-only); totals server-side.
+  `/api/payment-methods` (list `orders.view`, manage `settings.manage`), `/api/store/profile`.
+- **Tables/kitchen:** `0006-tables-kitchen` adds `floors`, `dining_tables`, `orders.table_id` (SET
+  NULL; one active order per table), `order_items.kitchen_status` + `kitchen_updated_at` (legacy
+  completed/cancelled → `served`). Only `dine_in` holds a table; type change clears it; occupied
+  tables/floors can't be deactivated/deleted (`409 table_occupied`). `/api/tables` CRUD
+  (`tables.view`/`tables.manage`; audit `floor.*`/`table.*`) returns status + active order.
+  `/api/kitchen`: `GET /tickets` (`kitchen.view`) open/paid orders with unserved items; `PATCH
+  /tickets/:orderId/items` (`kitchen.manage`, `{itemIds, kitchenStatus}`) validates state
+  (`order_not_in_kitchen`), audits `kitchen.item_status_changed`. UI `/tables`, POS table selector
+  + `?order=<id>`, `/orders` badges, `/kds` (5s poll), `/server`.
+- **Customers/coupons:** `0007-customers` adds `customers` (unique normalized phone, email/notes,
+  `active`, `loyalty_points`), `coupons` (unique uppercase code, fixed/percent, min subtotal,
+  optional max uses, `active`), `customer_loyalty_entries`, order customer/coupon/loyalty columns.
+  Completed orders with a customer earn `floor(totalMinor/100)` points once (zero none; refunds
+  don't reverse). `/api/customers` (`customers.view`/`customers.manage`): search/active list +
+  stats, detail + ledger, CRUD (delete blocked `customer_has_orders`), `POST /:id/loyalty` signed
+  points + reason (no negative). `/api/coupons` (`customers.view` read, `coupons.manage` write):
+  uses over open/held/completed, CRUD. Orders accept active `customerId`; `POST/DELETE
+  /api/orders/:id/coupon` sets/clears the discount on editable open orders (active/min-subtotal/
+  max-uses/duplicate checks; manual discount PATCH → `409 coupon_applied`); coupon delete keeps
+  snapshot. Audit `customer.*`, `coupon.*`, `order.coupon_applied|removed`.
+- **Reports:** `0008-reports` adds range indexes only. `/api/reports/sales` + `/sales/export`
+  (`reports.view`): optional inclusive `from`/`to` in store timezone (default 7 days; invalid/
+  reversed/>366 → 400). Completed orders by `completed_at` in `[startUtc,endUtc)` (DST-aware Intl
+  midnights); refunds by `created_at`; zero-filled types/days, payment snapshots, top 10 products;
+  export `{fileName:"sales-report-<from>-to-<to>.csv", csv}`. UI `/reports`: summary, daily chart/
+  table, breakdowns, presets/custom range, validation, request guard, CSV download.
+- **Inventory:** `0009-inventory` adds `suppliers`, `inventory_items` (`stock_milli`, reorder level,
+  supplier SET NULL), `inventory_movements` (`opening|purchase|adjustment|waste|usage`, signed
+  delta, order SET NULL), `product_recipe_items` (unique product+item, qty >0). Quantities are
+  integer milli (1/1000 unit); status out ≤0, low ≤ reorder (>0), else ok. `/api/inventory`
+  (`inventory.view` owner/manager/chef; `inventory.manage` owner/manager): suppliers CRUD/search/
+  active; items CRUD (`openingStockMilli` creates opening movement; delete blocked
+  `inventory_item_in_use`); manual movements purchase/waste positive, adjustment signed nonzero,
+  waste/adjustment need note, below zero → `409 insufficient_stock`; movements filters; recipes
+  list + `PUT /recipes/:productId` full replace/clear. Order completion (paid or zero-total)
+  deducts recipe qty × item qty as `usage` movements (`Order #N`, may go negative); refunds don't
+  restock. Audit `supplier.*`, `inventory.*`. UI `/inventory` tabs + dialogs; chef read-only.
 
 ## Current status and phase protocol
 
 - Completed: **Phase 0** (foundation), **1** (design/shell), **2** (data/settings/backups), **3**
   (setup/auth/roles/audit), **4** (catalog/images/CSV), **5** (pricing/orders), **6** (payments/POS/
-  checkout), **7** (tables/KDS/waiter app). See `docs/progress.md` and `docs/decisions.md`.
-- Next: **Phase 8** (customers).
+  checkout), **7** (tables/KDS/waiter), **8** (customers/loyalty/coupons), **9** (reports), **10**
+  (inventory/recipes/suppliers). See `docs/progress.md` and `docs/decisions.md`.
+- Next: none planned (all sidebar modules implemented).
 - One phase at a time; no opportunistic future-phase features. Update `docs/progress.md` and
   `docs/decisions.md` when a phase finishes and report verification before moving on.
 
 ## Environment and gotchas
 
 - `.env` optional via `process.loadEnvFile`: `PORT`, `KDS_PORT`, `SERVER_APP_PORT`,
-  `SEVENASEB_DATA_DIR`, `JWT_SECRET`.
-- Two lockfiles; Next `turbopack.root` pinned to `frontend/`. Preload exposes only
-  `window.sevenaseb.getAppInfo()` (`app:info`); keep it minimal.
-- `npm run clean` frees ports 3001–3003 (`lsof`/`netstat`).
-- Electron checks: temp `SEVENASEB_DATA_DIR`, expect GUI, kill the real Electron child (not
-  `.bin/electron`). Tests use temp/in-memory DBs and `port: 0`; `tests/*.test.ts` only (helpers not
-  discovered), DB tests need Electron Node; rerun `npm run rebuild:native` if needed.
+  `SEVENASEB_DATA_DIR`, `JWT_SECRET`. Two lockfiles; Next `turbopack.root` pinned to `frontend/`.
+  Preload exposes only `window.sevenaseb.getAppInfo()` (`app:info`).
+- `npm run clean` frees ports 3001–3003. Electron checks: temp `SEVENASEB_DATA_DIR`, expect GUI,
+  kill the real Electron child (not `.bin/electron`). Tests use temp DBs, `port: 0`; only
+  `tests/*.test.ts`; DB tests need Electron Node.

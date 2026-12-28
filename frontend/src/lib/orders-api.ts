@@ -96,6 +96,10 @@ export interface Order {
   status: OrderStatus;
   tableId: string | null;
   tableName: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  couponId: string | null;
+  couponCode: string | null;
   notes: string;
   discount: Adjustment | null;
   charges: OrderCharge[];
@@ -128,6 +132,10 @@ export interface OrderSummary {
   status: OrderStatus;
   tableId: string | null;
   tableName: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  couponId: string | null;
+  couponCode: string | null;
   notes: string;
   itemCount: number;
   subtotalMinor: number;
@@ -152,6 +160,7 @@ export interface OrderListQuery {
 export interface CreateOrderInput {
   orderType?: OrderType;
   tableId?: string | null;
+  customerId?: string | null;
   notes?: string;
 }
 
@@ -162,6 +171,7 @@ export type OrderChargeInput =
 export interface UpdateOrderInput {
   orderType?: OrderType;
   tableId?: string | null;
+  customerId?: string | null;
   notes?: string;
   discount?: Adjustment | null;
   charges?: OrderChargeInput[];
@@ -294,6 +304,19 @@ export function createOrdersApi(client: ApiClient = apiClient) {
       const response = await client.request<{ order: Order }>(orderPath(orderId, "/refunds"), {
         method: "POST",
         body: input,
+      });
+      return response.order;
+    },
+    async applyCoupon(orderId: string, code: string): Promise<Order> {
+      const response = await client.request<{ order: Order }>(orderPath(orderId, "/coupon"), {
+        method: "POST",
+        body: { code },
+      });
+      return response.order;
+    },
+    async removeCoupon(orderId: string): Promise<Order> {
+      const response = await client.request<{ order: Order }>(orderPath(orderId, "/coupon"), {
+        method: "DELETE",
       });
       return response.order;
     },

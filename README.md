@@ -3,11 +3,12 @@
 Offline-first point of sale for cafés and restaurants, built with TypeScript, Electron, Express,
 Next.js static export, and SQLite.
 
-> Current status: **Phase 7 — Tables, KDS, and waiter app**. The shell, design system, data layer,
-> setup/auth/roles/audit, catalog admin, pricing/order engine, checkout/payments, POS screen,
-> orders management, payment-method settings, table/floor management, kitchen display, and the
-> waiter ordering app are in place. Customers, reports, and inventory come next. See
-> [`docs/progress.md`](docs/progress.md).
+> Current status: **Phase 10 — Inventory, recipes, and suppliers**. The shell, design system,
+> data layer, setup/auth/roles/audit, catalog admin, pricing/order engine, checkout/payments, POS
+> screen, orders management, payment-method settings, table/floor management, kitchen display,
+> waiter ordering app, customer records, loyalty points, coupons, sales reporting with CSV export,
+> and inventory management with suppliers, stock movements, and product recipes are in place. All
+> planned modules are complete. See [`docs/progress.md`](docs/progress.md).
 
 ## Requirements
 
@@ -55,10 +56,13 @@ the Electron-compatible native build.
 
 Roles and permissions live in `shared/permissions.ts`:
 
-- **owner** — every permission (including `staff.manage`, `settings.manage`, `masterPin.manage`).
-- **manager** — operational access, `staff.view`, `settings.view`, `audit.view`, `backup.manage`,
-  without owner-only management permissions.
-- **cashier** — pos/orders/tables-view/catalog-view/customers access.
+- **owner** — every permission (including `staff.manage`, `settings.manage`,
+  `coupons.manage`, `masterPin.manage`).
+- **manager** — operational access (including `inventory.manage`), `coupons.manage`,
+  `reports.view`, `staff.view`, `settings.view`, `audit.view`, `backup.manage`, without
+  owner-only management permissions.
+- **cashier** — pos/orders/tables-view/catalog-view/customers (including customer/loyalty
+  management) access; coupons are read-only.
 - **server** — pos/orders/tables/catalog-view/customers-view access.
 - **chef** — kitchen, orders-view, catalog-view, inventory-view access.
 
@@ -207,6 +211,127 @@ navigation filtering is convenience only and never replaces server checks.
   exposure/pairing remains future work). If an auxiliary service port is unavailable at Electron
   startup, the POS still starts and the failure is logged.
 
+
+## Customers, loyalty, and coupons
+
+- **Schema (`0007-customers`):** adds `customers` (name, unique normalized phone, optional
+  email/notes, active flag, loyalty points balance), `coupons` (unique case-insensitive code,
+  fixed/percent discount, minimum subtotal, optional max uses, active flag), and
+  `customer_loyalty_entries` (signed points, reason, optional order link, actor, timestamp).
+  Orders gain `customer_id` (SET NULL), `coupon_id` (SET NULL) with `coupon_code` snapshot, and
+  `loyalty_points_awarded`.
+- **Customers API (`/api/customers`):** list with `search` (name/phone/email) and `active` filters,
+  detail (including loyalty ledger), create/update/delete, and `POST /:id/loyalty` manual point
+  adjustments. Reads need `customers.view`; mutations need `customers.manage` (owner/manager/
+  cashier). Phones are normalized (spaces, dashes, parentheses, dots removed; leading `+`
+  preserved) and unique; invalid phone/email and unknown fields return `validation_error`.
+  Customers with orders cannot be deleted (`customer_has_orders`); deactivate instead. Audit events
+  cover `customer.created|updated|deleted` and `customer.loyalty_adjusted|earned`.
+- **Loyalty:** completed orders attached to a customer earn `floor(totalMinor / 100)` points
+  (one point per major currency unit) exactly once, recorded in the ledger as `Order #N`;
+  zero-total completions add nothing and refunds do not claw points back. Customer responses include
+  lifetime completed-order count, gross completed spend, and last completed order time. Manual
+  positive/negative adjustments require a non-empty reason and cannot make the balance negative
+  (`409 insufficient_loyalty_points`).
+- **Coupons API (`/api/coupons`):** list requires `customers.view`; create/update (`PUT` full
+  replace)/delete require the new `coupons.manage` permission (owner/manager; cashier/server
+  read-only). Coupons define normalized uppercase code (2–32 letters/digits/dashes/underscores),
+  fixed amount or percent basis points, minimum subtotal, optional max uses, and active flag; list
+  responses include current uses (open, held, and completed orders holding the coupon).
+- **Order coupons:** `POST /api/orders/:id/coupon` applies a code to an open, unpaid-locked order;
+  the coupon becomes the order discount (replacing any manual discount), validated for active
+  state, minimum subtotal, usage limit, and duplicate application (`coupon_unavailable`,
+  `coupon_min_subtotal`, `coupon_usage_limit`, `coupon_already_applied`). `DELETE
+  /api/orders/:id/coupon` removes it and restores totals. Manual discount updates are rejected
+  while a coupon is applied (`409 coupon_applied`); applying another coupon switches codes and
+  frees the previous usage. Deleting a coupon preserves applied order totals and the code snapshot
+  while clearing the FK; cancelled/removed coupons stop counting as uses. Orders include
+  `customerId/customerName` and `couponId/couponCode`; audit events include
+  `order.coupon_applied|removed` and `coupon.created|updated|deleted`.
+- **UI (`/customers`):** Customers and Coupons tabs. Customers supports search, active/inactive
+  filter, create/edit/delete dialogs, table view with points/orders/spend/status, and a detail
+  dialog with contact info, stats, loyalty balance/rule/history, and guarded manual point
+  adjustment form. Coupons supports owner/manager create/edit/delete with fixed/percent value,
+  minimum subtotal, optional max uses, and active toggle; other customer-view roles see read-only
+  coupons. POS and waiter app load customers into a cart/order selector; POS adjustments dialog
+  applies/removes coupon codes with localized validation; order details show customer and coupon.
+
+## Reports
+
+- **Schema indexes (`0008-reports`):** adds an index on completed orders' `completed_at` and
+  indexes on payment/refund `created_at` for report range queries (no new tables).
+- **Sales report API (`/api/reports`):** `GET /api/reports/sales` and
+  `GET /api/reports/sales/export` accept optional inclusive calendar dates `from` and `to`
+  (`YYYY-MM-DD`) interpreted in the store timezone from settings; omitting them defaults to the last
+  7 days ending today in that timezone. Invalid calendar dates, `from > to`, and ranges over 366
+  days return `400 validation_error`. Both endpoints require `reports.view` (owner/manager);
+  unauthenticated requests get `401`, other roles `403`.
+- **Report model:** completed orders are attributed by `completed_at` falling inside the UTC range
+  derived from local midnight boundaries (DST-aware). Summary: completed orders, items sold,
+  subtotal, discounts, charges, tax, sales (`totalMinor` sum), average order (rounded to nearest
+  minor unit), refunds counted by `order_refunds.created_at` in range, net sales (sales minus
+  refunds, may be negative when refunds exceed in-range sales). Breakdowns: by order type
+  (dine-in/takeaway/delivery, zero-filled), by payment method snapshot (`method_name` +
+  `method_kind`, payments and refunds count/amount/net, sorted by net descending), by day
+  (every calendar day in range zero-filled with orders/sales/refunds/net), and top 10
+  product/variant snapshots by item revenue (base price plus add-ons, tie-broken by quantity and
+  name).
+- **CSV export:** returns `{ fileName, csv }` where `fileName` is
+  `sales-report-<from>-to-<to>.csv`; sections cover report metadata, summary, sales by day, order
+  type, payment method, and top products with major-unit decimal amounts and RFC 4180 escaping.
+- **UI (`/reports`):** permission-gated screen with Today/Last 7 days/Last 30 days/This month
+  presets plus custom from/to date inputs (client-side validation mirrors the 366-day limit), KPI
+  summary cards and secondary totals, daily sales chart + table, order type/payment method tables,
+  top products table, refresh, and "Export CSV" downloading via `downloadTextFile` after calling
+  the export endpoint.
+
+## Inventory, recipes, and suppliers
+
+- **Schema (`0009-inventory`):** adds `suppliers` (unique case-insensitive name, contact fields,
+  notes, active), `inventory_items` (unique case-insensitive name, unit, optional supplier FK
+  `SET NULL`, `stock_milli`, `reorder_level_milli`, active, notes), `inventory_movements`
+  (`opening|purchase|adjustment|waste|usage`, signed delta, note, optional order link `SET NULL`,
+  actor, timestamp), and `product_recipe_items` (unique product+inventory item pair, positive
+  quantity). Quantities are integer thousandths of a unit (`1000` milli = one unit, so `1.5` is
+  `1500`).
+- **Suppliers API (`/api/inventory/suppliers`):** list with `search`/`active` filters and linked
+  item counts; create/update/delete. Duplicate names return `409 supplier_name_taken`; deleting a
+  supplier clears links on items (`SET NULL`). Audit `supplier.created|updated|deleted`.
+- **Items API (`/api/inventory/items`):** list with `search`/`active` filters, get, create
+  (optional non-negative opening stock recorded as an `opening` movement), update (stock is not
+  directly editable; sends without `openingStockMilli`), and delete (blocked with
+  `409 inventory_item_in_use` when movements or recipes reference the item; deactivate instead).
+  Responses include supplier name and derived `stockStatus`: `out` when stock ≤ 0, `low` when a
+  positive reorder level covers the stock, otherwise `ok`. Assigning a supplier requires an active
+  supplier; keeping an unchanged inactive supplier on unrelated edits is allowed. Audit
+  `inventory.item_created|updated|deleted`.
+- **Movements API (`/api/inventory/items/:id/movements`, `/api/inventory/movements`):** manual
+  movements are `purchase` (positive quantity added), `waste` (positive quantity subtracted), and
+  `adjustment` (non-zero signed quantity). Waste and adjustments require a note; any manual
+  movement that would make stock negative returns `409 insufficient_stock`. `opening` movements
+  come only from item creation; `usage` movements are system-generated. Movement history supports
+  `itemId`, `type`, and `limit` (1-200, default 50), newest first, and includes item name/unit.
+  Audit `inventory.movement_recorded`.
+- **Recipes API (`/api/inventory/recipes`):** list products with their ingredients; `PUT
+  /api/inventory/recipes/:productId` replaces the full recipe transactionally (empty array clears),
+  validating product existence, inventory item existence, positive quantities, and uniqueness.
+  Audit `inventory.recipe_updated`.
+- **Inventory consumption:** when an order completes (payment completion or zero-total completion),
+  each order item's product recipe is multiplied by the item quantity, aggregated per inventory
+  item, deducted from stock, and recorded as `usage` movements linked to the order with `Order #N`
+  notes; audit `inventory.usage_recorded`. Stock may go negative when recipe usage exceeds
+  available stock. Open/partially paid orders consume nothing; refunds do not restock ingredients.
+- **Permissions:** all `/api/inventory` routes require `inventory.view` (owner/manager/chef) and
+  mutations additionally require `inventory.manage` (owner/manager). Cashier/server accounts have
+  no inventory access.
+- **UI (`/inventory`):** Items, Recipes, Movements, and Suppliers tabs. Items show active/low/out
+  summary counters, search and stock-status filters, create/edit dialogs (opening stock on
+  create), a movement dialog with type-specific hints and current stock, and an item history
+  dialog with localized order-usage notes. Recipes support create/edit dialogs with dynamic
+  ingredient rows and a confirmed clear action; Movements lists recent movements with a type
+  filter; Suppliers supports search/status filters and CRUD. Read-only roles see the same data
+  without management actions. All strings live in Arabic and English.
+
 ## Data and API foundation
 
 - **Local data:** SQLite database `7aseb.db`, a `backups/` directory, a `media/` directory, and a
@@ -218,8 +343,11 @@ navigation filtering is convenience only and never replaces server checks.
   and mirrored to `app_meta.schema_version`. Migration `0002-auth-audit` adds `users`, `sessions`,
   and `audit_log`; `0003-catalog` adds catalog tables; `0004-orders` adds order/item/charge/history
   tables; `0005-payments` adds payment methods, payments, and refunds; `0006-tables-kitchen` adds
-  floors, dining tables, order table links, and kitchen item statuses. Existing versioned databases
-  get a `pre-migration-*.db` backup before pending migrations; newer databases fail closed.
+  floors, dining tables, order table links, and kitchen item statuses; `0007-customers` adds
+  customers, coupons, loyalty ledger entries, and order customer/coupon/loyalty columns;
+  `0008-reports` adds reporting range indexes; `0009-inventory` adds suppliers, inventory items,
+  movements, and recipe links. Existing versioned databases get a `pre-migration-*.db` backup
+  before pending migrations; newer databases fail closed.
 - **Authentication:** bcrypt hashes (cost 10) for passwords and PINs; HS256 JWT sessions (12-hour
   default) backed by a `sessions` table so logout, password changes, deactivation, and expiry
   invalidate tokens. `JWT_SECRET` (minimum 32 chars) overrides the generated data-dir secret.
@@ -262,7 +390,11 @@ navigation filtering is convenience only and never replaces server checks.
   manager read-only). `/staff`, `/audit` — owner/manager tools with role-aware UI.
 - `/tables` — floors and tables management with live occupancy and start/open-order handoff to
   POS.
-- `/inventory`, `/customers`, `/reports` — phase placeholder screens.
+- `/customers` — customer records, loyalty points/history, and coupon management.
+- `/reports` — sales report with date presets/custom range, summary cards, daily chart, order
+  type/payment method/top product breakdowns, and CSV export.
+- `/inventory` — stock items, movement history, suppliers, and product recipes with automatic
+  recipe consumption on completed sales.
 - `/design` — internal component gallery; not linked in navigation.
 - `/kds` — standalone kitchen display board (served on `:3002` with its own login); `/server` —
   standalone waiter ordering app (served on `:3003` with its own login).
@@ -289,16 +421,16 @@ main/       Electron lifecycle, secure preload bridge, Express services
   db/         SQLite connection, migration runner/registry, backups, user/session repositories
   http/       service app factory, operation context, errors, rate limiting, auth middleware
   routes/     auth, users, settings, audit, catalog, orders, payment-methods, store, tables,
-              kitchen routers
+              kitchen, customers, coupons, reports, inventory routers
   services/   auth, users, settings, audit, credentials, catalog/*, orders/*, payments/*,
-              tables/*, kitchen/* services
+              tables/*, kitchen/*, customers/*, coupons/*, reports/*, inventory/* services
   security/   JWT secret loading/generation
   logging/    structured logger
-shared/     Pure shared code: auth/catalog/order/payment/table/kitchen validation, permissions,
-            settings, money/pricing, CSV, errors, ports, CSP
+shared/     Pure shared code: auth/catalog/order/payment/table/kitchen/customer/coupon/report/
+            inventory validation and CSV, permissions, settings, money/pricing, errors, ports, CSP
 frontend/   Next.js 16 static-export renderer (own package.json and lockfile)
-  src/app/      (app) shell, /setup, /login, /pos, /orders, /tables, /products, /design, /kds,
-                /server
+  src/app/      (app) shell, /setup, /login, /pos, /orders, /tables, /customers, /reports,
+                /products, /inventory, /design, /kds, /server
   src/components/ui/       design primitives
   src/components/auth/     auth page shell and loading view
   src/components/catalog/  products, categories, add-on groups panels
@@ -308,10 +440,14 @@ frontend/   Next.js 16 static-export renderer (own package.json and lockfile)
   src/components/kds/      standalone KDS board and ticket cards
   src/components/waiter/   waiter app table picker and order panel
   src/components/service/  standalone service auth gate and header
+  src/components/customers/ customers screen, detail/loyalty dialog, customer/coupon dialogs
+  src/components/reports/   reports screen, range filters, summary cards, breakdown panels
+  src/components/inventory/ inventory screen, panels, badges, item/movement/recipe dialogs
   src/components/settings/ payment methods panel
-  src/components/shell/    app shell, sidebar, top bar, route placeholders
+  src/components/shell/    app shell, sidebar, top bar
   src/lib/       API clients (auth/users/audit/settings/catalog/orders/payments/store/tables/
-                 kitchen), amount helpers, auth store, prefs, messages, error hooks
+                 kitchen/customers/coupons/reports/inventory), amount/date/quantity helpers,
+                 auth store, prefs, messages, error hooks
 tests/      Node test suites (run under Electron's Node), helpers in tests/helpers/
 scripts/    Build, test runner, Electron-node wrapper, native rebuild, maintenance scripts
 assets/     Supplied 7aseb brand assets, icons, and theme tokens (read-only source)

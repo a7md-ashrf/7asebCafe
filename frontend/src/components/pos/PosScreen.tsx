@@ -27,6 +27,7 @@ import { Money } from "@/components/ui/money";
 import { toast } from "@/components/ui/toaster";
 import { useAuth } from "@/lib/auth-store";
 import { catalogApi, type AddonGroup, type Category, type Product } from "@/lib/catalog-api";
+import { customersApi, type Customer } from "@/lib/customers-api";
 import { ordersApi, type Order, type OrderItem, type OrderType } from "@/lib/orders-api";
 import { paymentMethodsApi, type PaymentMethod } from "@/lib/payments-api";
 import { storeApi, type StoreProfile } from "@/lib/store-api";
@@ -56,6 +57,7 @@ export function PosScreen() {
   const auth = useAuth();
   const canUse = auth.permissions.includes("pos.access");
   const canViewTables = auth.permissions.includes("tables.view");
+  const canViewCustomers = auth.permissions.includes("customers.view");
   const describeError = useOrderErrorMessage();
 
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
@@ -69,6 +71,7 @@ export function PosScreen() {
   const [addonGroups, setAddonGroups] = useState<AddonGroup[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const handledOrderQueryRef = useRef(false);
 
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
@@ -96,6 +99,7 @@ export function PosScreen() {
       catalogApi.listAddonGroups(),
       paymentMethodsApi.list(),
       canViewTables ? tablesApi.listTables() : Promise.resolve([]),
+      canViewCustomers ? customersApi.list() : Promise.resolve([]),
     ])
       .then(
         ([
@@ -105,6 +109,7 @@ export function PosScreen() {
           loadedGroups,
           loadedMethods,
           loadedTables,
+          loadedCustomers,
         ]) => {
           if (!active || requestIdRef.current !== requestId) return;
           setProfile(loadedProfile);
@@ -113,6 +118,7 @@ export function PosScreen() {
           setAddonGroups(loadedGroups);
           setMethods(loadedMethods);
           setTables(loadedTables);
+          setCustomers(loadedCustomers);
           setLoadState("ready");
         },
       )
@@ -125,7 +131,7 @@ export function PosScreen() {
     return () => {
       active = false;
     };
-  }, [canUse, canViewTables, refreshCounter, describeError]);
+  }, [canUse, canViewTables, canViewCustomers, refreshCounter, describeError]);
 
   useEffect(() => {
     if (!canUse || loadState !== "ready" || handledOrderQueryRef.current) return;
@@ -271,6 +277,19 @@ export function PosScreen() {
     setBusy(true);
     try {
       const updated = await ordersApi.update(activeOrder.id, { tableId });
+      setActiveOrder(updated);
+    } catch (problem) {
+      toast.error(describeError(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCustomerChange(customerId: string | null): Promise<void> {
+    if (!activeOrder || busy) return;
+    setBusy(true);
+    try {
+      const updated = await ordersApi.update(activeOrder.id, { customerId });
       setActiveOrder(updated);
     } catch (problem) {
       toast.error(describeError(problem));
@@ -516,11 +535,13 @@ export function PosScreen() {
               currency={currency}
               busy={busy}
               tables={tables}
+              customers={customers}
               onNewOrder={() => {
                 if (!busy) setActiveOrder(null);
               }}
               onTypeChange={(type) => void handleTypeChange(type)}
               onTableChange={(tableId) => void handleTableChange(tableId)}
+              onCustomerChange={(customerId) => void handleCustomerChange(customerId)}
               onNotesSave={(notes) => void handleNotesSave(notes)}
               onIncrement={(item) => void handleItemQuantity(item, item.quantity + 1)}
               onDecrement={(item) => void handleItemQuantity(item, item.quantity - 1)}

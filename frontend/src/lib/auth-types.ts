@@ -16,6 +16,7 @@ const PERMISSIONS = [
   "inventory.manage",
   "customers.view",
   "customers.manage",
+  "coupons.manage",
   "reports.view",
   "staff.view",
   "staff.manage",

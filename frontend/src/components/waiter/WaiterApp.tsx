@@ -26,6 +26,7 @@ import { Money } from "@/components/ui/money";
 import { toast } from "@/components/ui/toaster";
 import { useAuth } from "@/lib/auth-store";
 import { catalogApi, type AddonGroup, type Category, type Product } from "@/lib/catalog-api";
+import { customersApi, type Customer } from "@/lib/customers-api";
 import { ordersApi, type Order, type OrderItem } from "@/lib/orders-api";
 import { storeApi, type StoreProfile } from "@/lib/store-api";
 import { tablesApi, type DiningTable } from "@/lib/tables-api";
@@ -65,6 +66,7 @@ export function WaiterApp() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [addonGroups, setAddonGroups] = useState<AddonGroup[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
 
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,16 +88,27 @@ export function WaiterApp() {
       catalogApi.listCategories(),
       catalogApi.listProducts(),
       catalogApi.listAddonGroups(),
+      customersApi.list(),
     ])
-      .then(([loadedProfile, loadedTables, loadedCategories, loadedProducts, loadedGroups]) => {
-        if (!active || requestIdRef.current !== requestId) return;
-        setProfile(loadedProfile);
-        setTables(loadedTables);
-        setCategories(loadedCategories);
-        setProducts(loadedProducts);
-        setAddonGroups(loadedGroups);
-        setLoadState("ready");
-      })
+      .then(
+        ([
+          loadedProfile,
+          loadedTables,
+          loadedCategories,
+          loadedProducts,
+          loadedGroups,
+          loadedCustomers,
+        ]) => {
+          if (!active || requestIdRef.current !== requestId) return;
+          setProfile(loadedProfile);
+          setTables(loadedTables);
+          setCategories(loadedCategories);
+          setProducts(loadedProducts);
+          setAddonGroups(loadedGroups);
+          setCustomers(loadedCustomers);
+          setLoadState("ready");
+        },
+      )
       .catch((problem: unknown) => {
         if (!active || requestIdRef.current !== requestId) return;
         setLoadError(describeError(problem));
@@ -275,6 +288,19 @@ export function WaiterApp() {
     setBusy(true);
     try {
       const updated = await ordersApi.removeItem(activeOrder.id, item.id);
+      setActiveOrder(updated);
+    } catch (problem) {
+      toast.error(describeError(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCustomerChange(customerId: string | null): Promise<void> {
+    if (!activeOrder || busy) return;
+    setBusy(true);
+    try {
+      const updated = await ordersApi.update(activeOrder.id, { customerId });
       setActiveOrder(updated);
     } catch (problem) {
       toast.error(describeError(problem));
@@ -512,7 +538,9 @@ export function WaiterApp() {
                 order={activeOrder}
                 currency={currency}
                 busy={busy}
+                customers={customers}
                 onBack={handleBackToTables}
+                onCustomerChange={(customerId) => void handleCustomerChange(customerId)}
                 onIncrement={(item) => void handleItemQuantity(item, item.quantity + 1)}
                 onDecrement={(item) => void handleItemQuantity(item, item.quantity - 1)}
                 onEditItem={handleEditItem}

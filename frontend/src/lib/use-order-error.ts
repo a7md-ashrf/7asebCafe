@@ -33,6 +33,18 @@ const ERROR_KEYS: Record<string, string> = {
   table_has_active_orders: "tableHasActiveOrders",
   table_occupied: "tableOccupied",
   order_not_in_kitchen: "orderNotInKitchen",
+  customer_not_found: "customerNotFound",
+  customer_phone_taken: "customerPhoneTaken",
+  customer_has_orders: "customerHasOrders",
+  insufficient_loyalty_points: "insufficientLoyaltyPoints",
+  coupon_not_found: "couponNotFound",
+  coupon_code_taken: "couponCodeTaken",
+  coupon_unavailable: "couponUnavailable",
+  coupon_already_applied: "couponAlreadyApplied",
+  coupon_min_subtotal: "couponMinSubtotal",
+  coupon_usage_limit: "couponUsageLimit",
+  coupon_applied: "couponApplied",
+  no_coupon_applied: "noCouponApplied",
   rate_limited: "rateLimited",
 };
 
