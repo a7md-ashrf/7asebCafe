@@ -349,7 +349,7 @@ jobs:
             echo "::error::Draft release for '$TAG' was not found."
             exit 1
           fi
-          IS_DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .isDraft)
+          IS_DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)
           if [ "$IS_DRAFT" != "true" ]; then
             echo "::error::Release '$TAG' is already published."
             exit 1
